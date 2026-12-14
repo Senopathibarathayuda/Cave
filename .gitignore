@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+/vendor/
+/node_modules/
+/runtime/
+/storage/
+/bootstrap/cache/*.php
+/.idea/
+/.vscode/
+/.phpunit.cache/
+.phpunit.result.cache
+*.log
+/public/cafe/photos/qris-merchant.png

@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: sela
+      POSTGRES_USER: sela
+      POSTGRES_PASSWORD: sela_local_2026
+    volumes:
+      - sela_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sela -d sela']
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_NAME: Cave
+      APP_ENV: local
+      APP_DEBUG: 'false'
+      APP_URL: http://localhost:8080
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: sela
+      DB_USERNAME: sela
+      DB_PASSWORD: sela_local_2026
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      QUEUE_CONNECTION: sync
+    ports:
+      - '127.0.0.1:8080:8000'
+volumes:
+  sela_pg:

@@ -1,0 +1,53 @@
+# ERD Cave (konseptual FK)
+```mermaid
+erDiagram
+    roles ||--o{ users : role_id
+    satuan ||--o{ bahan_baku : satuan_id
+    kategori_menu ||--o{ menu : kategori_menu_id
+    menu ||--o{ resep_menu : menu_id
+    bahan_baku ||--o{ resep_menu : bahan_baku_id
+    vendor ||--o{ pengadaan : vendor_id
+    users ||--o{ pengadaan : dibuat_oleh
+    users ||--o{ pengadaan : diputuskan_oleh
+    pengadaan ||--o{ detail_pengadaan : pengadaan_id
+    bahan_baku ||--o{ detail_pengadaan : bahan_baku_id
+    pengadaan ||--o{ penerimaan : pengadaan_id
+    users ||--o{ penerimaan : diterima_oleh
+    penerimaan ||--o{ detail_penerimaan : penerimaan_id
+    detail_pengadaan ||--o{ detail_penerimaan : detail_pengadaan_id
+    penerimaan ||--o{ retur : penerimaan_id
+    users ||--o{ retur : dibuat_oleh
+    users ||--o{ retur : disetujui_oleh
+    retur ||--o{ detail_retur : retur_id
+    detail_penerimaan ||--o{ detail_retur : detail_penerimaan_id
+    users ||--o{ pesanan : customer_id
+    users ||--o{ pesanan : dibuat_oleh
+    pesanan ||--o{ detail_pesanan : pesanan_id
+    menu ||--o{ detail_pesanan : menu_id
+    detail_pesanan ||--o{ kebutuhan_bahan_pesanan : detail_pesanan_id
+    bahan_baku ||--o{ kebutuhan_bahan_pesanan : bahan_baku_id
+    pesanan ||--o{ pembayaran : pesanan_id
+    users ||--o{ pembayaran : dicatat_oleh
+    pesanan ||--o{ pembatalan_pesanan : pesanan_id
+    users ||--o{ pembatalan_pesanan : diajukan_oleh
+    users ||--o{ pembatalan_pesanan : diputuskan_oleh
+    pembayaran ||--o{ refund : pembayaran_id
+    pembatalan_pesanan ||--o{ refund : pembatalan_id
+    users ||--o{ refund : diajukan_oleh
+    users ||--o{ refund : disetujui_oleh
+    users ||--o{ refund : diproses_oleh
+    users ||--o{ ulasan : dimoderasi_oleh
+    bahan_baku ||--o{ penyesuaian_stok : bahan_baku_id
+    users ||--o{ penyesuaian_stok : dibuat_oleh
+    users ||--o{ penyesuaian_stok : disetujui_oleh
+    bahan_baku ||--o{ kartu_stok : bahan_baku_id
+    detail_penerimaan ||--o{ kartu_stok : detail_penerimaan_id
+    detail_retur ||--o{ kartu_stok : detail_retur_id
+    pesanan ||--o{ kartu_stok : pesanan_id
+    penyesuaian_stok ||--o{ kartu_stok : penyesuaian_stok_id
+    users ||--o{ kartu_stok : dicatat_oleh
+    pesanan ||--o{ riwayat_status_pesanan : pesanan_id
+    users ||--o{ riwayat_status_pesanan : diubah_oleh
+    detail_retur ||--o{ detail_penerimaan : detail_retur_id
+```
+Lihat database/schema.sql untuk nullability, unique dan check constraint. Relasi nullable disederhanakan pada diagram ini.
