@@ -15,7 +15,7 @@ class CelsiModuleTest extends TestCase
     protected function beforeRefreshingDatabase()
     {
         if (config('database.default') !== 'pgsql' ||
-            config('database.connections.pgsql.database') !== 'sela_test') {
+            config('database.connections.pgsql.database') !== 'sela_test' || !app()->environment('testing') || config('database.connections.pgsql.host') !== 'db' || \Illuminate\Support\Facades\DB::selectOne('SELECT current_database() AS dbname')->dbname !== 'sela_test') {
             throw new \RuntimeException('Gunakan database sela_test.');
         }
     }

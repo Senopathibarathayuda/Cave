@@ -11,7 +11,7 @@ class SelaFlowTest extends TestCase
     protected $seed = true;
     protected function beforeRefreshingDatabase()
     {
-        if (config('database.default') !== 'pgsql' || config('database.connections.pgsql.database') !== 'sela_test') {
+        if (config('database.default') !== 'pgsql' || config('database.connections.pgsql.database') !== 'sela_test' || !app()->environment('testing') || config('database.connections.pgsql.host') !== 'db' || \Illuminate\Support\Facades\DB::selectOne('SELECT current_database() AS dbname')->dbname !== 'sela_test') {
             throw new \RuntimeException('Tes hanya boleh menggunakan PostgreSQL sela_test.');
         }
     }
