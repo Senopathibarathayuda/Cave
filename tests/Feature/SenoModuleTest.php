@@ -116,4 +116,55 @@ class SenoModuleTest extends TestCase
         $this->assertEquals('customer', $user->role->nama);
         $this->assertAuthenticatedAs($user);
     }
+
+    public function test_role_page_access_matrix(): void
+    {
+        $pages = [
+            'owner' => 'dashboard',
+            'warehouse' => 'dashboard',
+            'cashier' => 'dashboard',
+            'customer' => 'home'
+        ];
+
+        foreach ($pages as $role => $page) {
+            $this->get('/cafe/'.$role.'/'.$page)
+                ->assertRedirect('/cafe/guest/login');
+        }
+
+        foreach ($pages as $role => $page) {
+            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+            $this->actingAs($user);
+
+            foreach ($pages as $target => $targetPage) {
+                $this->get('/cafe/'.$target.'/'.$targetPage)
+                    ->assertStatus($role === $target ? 200 : 403);
+            }
+        }
+    }
+
+    public function test_role_api_access_matrix(): void
+    {
+        $endpoints = [
+            '/data/menu' => 'owner',
+            '/data/category' => 'owner',
+            '/data/report' => 'owner',
+            '/data/ingredient' => 'warehouse',
+            '/data/unit' => 'warehouse',
+            '/data/vendor' => 'warehouse'
+        ];
+
+        foreach ($endpoints as $url => $allowed) {
+            $this->getJson($url)->assertUnauthorized();
+        }
+
+        foreach (['owner', 'warehouse', 'cashier', 'customer'] as $role) {
+            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+            $this->actingAs($user);
+
+            foreach ($endpoints as $url => $allowed) {
+                $this->getJson($url)
+                    ->assertStatus($role === $allowed ? 200 : 403);
+            }
+        }
+    }
 }
