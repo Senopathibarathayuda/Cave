@@ -167,4 +167,61 @@ class SenoModuleTest extends TestCase
             }
         }
     }
+
+    public function test_profile_updates_own_account(): void
+    {
+        $user = User::where('email', 'customer@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+
+        $this->actingAs($user)->postJson('/data/profile', [
+            'name' => 'Customer Updated',
+            'email' => 'updated@sela.test',
+            'role_id' => $owner->role_id
+        ])->assertOk();
+
+        $this->assertEquals('Customer Updated', $user->fresh()->name);
+        $this->assertEquals('updated@sela.test', $user->fresh()->email);
+        $this->assertEquals('customer', $user->fresh()->role->nama);
+        $this->assertEquals($owner->name, $owner->fresh()->name);
+    }
+
+    public function test_duplicate_profile_email_is_rejected(): void
+    {
+        $user = User::where('email', 'customer@sela.test')->firstOrFail();
+
+        $this->actingAs($user)->postJson('/data/profile', [
+            'name' => $user->name,
+            'email' => 'owner@sela.test'
+        ])->assertUnprocessable()
+          ->assertJsonValidationErrors('email');
+
+        $this->assertEquals('customer@sela.test', $user->fresh()->email);
+    }
+
+    public function test_password_change_requires_current_password(): void
+    {
+        $user = User::where('email', 'customer@sela.test')->firstOrFail();
+        $this->actingAs($user);
+
+        $this->postJson('/data/password', [
+            'current' => 'WrongPassword',
+            'password' => 'NewPassword123!',
+            'confirm' => 'NewPassword123!'
+        ])->assertUnprocessable()
+          ->assertJsonValidationErrors('current');
+
+        $this->assertEquals($user->password, $user->fresh()->password);
+
+        $this->postJson('/data/password', [
+            'current' => 'Sela12345!',
+            'password' => 'NewPassword123!',
+            'confirm' => 'NewPassword123!'
+        ])->assertOk();
+
+        $this->assertTrue(
+            \Illuminate\Support\Facades\Hash::check(
+                'NewPassword123!', $user->fresh()->password
+            )
+        );
+    }
 }
