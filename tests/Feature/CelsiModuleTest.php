@@ -59,4 +59,27 @@ class CelsiModuleTest extends TestCase
             ));
         }
     }
+
+    public function test_unit_ingredient_relationship(): void
+    {
+        $units = [
+            'g' => ['Biji kopi', 'Gula aren', 'Matcha'],
+            'ml' => ['Susu segar', 'Air mineral'],
+            'pcs' => ['Croissant']
+        ];
+
+        foreach ($units as $name => $ingredients) {
+            $unit = \App\Models\Satuan::where('nama', $name)->firstOrFail();
+
+            $this->assertEqualsCanonicalizing(
+                $ingredients,
+                $unit->daftarBahanBaku->pluck('nama')->all()
+            );
+
+            foreach ($unit->daftarBahanBaku as $ingredient) {
+                $this->assertEquals($unit->id, $ingredient->satuan_id);
+                $this->assertTrue($ingredient->satuan->is($unit));
+            }
+        }
+    }
 }
