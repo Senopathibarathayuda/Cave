@@ -1,5 +1,5 @@
 FROM php:8.4-cli
-RUN apt-get update && apt-get install -y --no-install-recommends git unzip libpq-dev libonig-dev libxml2-dev libzip-dev && docker-php-ext-install pdo_pgsql mbstring dom xml zip && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends git unzip libpq-dev libonig-dev libxml2-dev libzip-dev libicu-dev && docker-php-ext-install pdo_pgsql mbstring dom xml zip intl && rm -rf /var/lib/apt/lists/*
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 WORKDIR /app
 ENV COMPOSER_ALLOW_SUPERUSER=1
