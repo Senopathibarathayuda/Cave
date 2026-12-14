@@ -68,4 +68,52 @@ class SenoModuleTest extends TestCase
             );
         }
     }
+
+    public function test_login_and_logout(): void
+    {
+        $this->postJson('/data/login', [
+            'email' => 'owner@sela.test',
+            'password' => 'Sela12345!'
+        ])->assertOk()
+          ->assertJsonPath('redirect', '/cafe/owner/dashboard');
+
+        $this->assertAuthenticated();
+        $this->postJson('/data/logout')->assertOk();
+        $this->assertGuest();
+    }
+
+    public function test_invalid_login_is_rejected(): void
+    {
+        $this->postJson('/data/login', [
+            'email' => 'invalid-email',
+            'password' => 'Sela12345!'
+        ])->assertUnprocessable()
+          ->assertJsonValidationErrors('email');
+
+        $this->postJson('/data/login', [
+            'email' => 'owner@sela.test',
+            'password' => 'wrongpassword'
+        ])->assertUnprocessable();
+
+        $this->assertGuest();
+    }
+
+    public function test_registration_assigns_customer_role(): void
+    {
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+
+        $this->postJson('/data/register', [
+            'name' => 'Customer Test',
+            'email' => 'newcustomer@sela.test',
+            'password' => 'Test12345!',
+            'confirm' => 'Test12345!',
+            'role_id' => $owner->role_id
+        ])->assertOk()
+          ->assertJsonPath('redirect', '/cafe/customer/home');
+
+        $user = User::where('email', 'newcustomer@sela.test')->firstOrFail();
+
+        $this->assertEquals('customer', $user->role->nama);
+        $this->assertAuthenticatedAs($user);
+    }
 }
