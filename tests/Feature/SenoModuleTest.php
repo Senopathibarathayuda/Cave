@@ -47,4 +47,25 @@ class SenoModuleTest extends TestCase
             ->getJson('/data/menu')
             ->assertForbidden();
     }
+
+    public function test_account_seeder_is_idempotent(): void
+    {
+        $this->assertDatabaseCount('roles', 4);
+        $this->assertDatabaseCount('users', 4);
+
+        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+
+        $this->assertDatabaseCount('roles', 4);
+        $this->assertDatabaseCount('users', 4);
+
+        foreach (['owner', 'cashier', 'warehouse', 'customer'] as $role) {
+            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+
+            $this->assertTrue($user->is_active);
+            $this->assertEquals($role, $user->role->nama);
+            $this->assertTrue(
+                \Illuminate\Support\Facades\Hash::check('Sela12345!', $user->password)
+            );
+        }
+    }
 }
