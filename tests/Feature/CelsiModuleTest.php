@@ -198,4 +198,86 @@ class CelsiModuleTest extends TestCase
             );
         }
     }
+
+    public function test_stock_adjustment_requests(): void
+    {
+        $db = \Illuminate\Support\Facades\DB::connection();
+        $user = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $ingredient = $db->table('bahan_baku')->first();
+        $ledgerCount = $db->table('kartu_stok')->count();
+
+        $newId = $db->table('bahan_baku')->insertGetId([
+            'nama' => 'Bahan Saldo Awal Test',
+            'satuan_id' => $ingredient->satuan_id
+        ]);
+
+        $this->actingAs($user);
+
+        foreach (['Waste', 'Opname surplus', 'Opname minus', 'Saldo awal'] as $type) {
+            $id = $type === 'Saldo awal' ? $newId : $ingredient->id;
+            $before = $db->table('bahan_baku')->find($id);
+
+            $this->postJson('/data/action/adjust', [
+                'ingredient' => $id,
+                'type' => $type,
+                'qty' => 5,
+                'cost' => 100,
+                'reason' => 'Pengujian penyesuaian stok'
+            ])->assertOk();
+
+            $this->assertDatabaseHas('penyesuaian_stok', [
+                'bahan_baku_id' => $id,
+                'dibuat_oleh' => $user->id,
+                'jenis' => $type,
+                'jumlah' => 5,
+                'status' => 'Diajukan',
+                'disetujui_oleh' => null
+            ]);
+
+            $after = $db->table('bahan_baku')->find($id);
+            $this->assertEquals($before, $after);
+        }
+
+        $this->assertDatabaseCount('kartu_stok', $ledgerCount);
+    }
+
+    public function test_invalid_stock_adjustment_is_rejected(): void
+    {
+        $db = \Illuminate\Support\Facades\DB::connection();
+        $ingredient = $db->table('bahan_baku')->first();
+        $count = $db->table('penyesuaian_stok')->count();
+
+        $data = [
+            'ingredient' => $ingredient->id,
+            'type' => 'Waste',
+            'qty' => 5,
+            'cost' => 100,
+            'reason' => 'Bahan rusak'
+        ];
+
+        $user = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $this->actingAs($user);
+
+        foreach ([
+            ['qty' => 0],
+            ['qty' => -5],
+            ['cost' => -100],
+            ['reason' => ''],
+            ['type' => 'Invalid']
+        ] as $invalid) {
+            $this->postJson('/data/action/adjust', array_replace($data, $invalid))
+                ->assertUnprocessable();
+        }
+
+        foreach (['customer', 'cashier', 'owner'] as $role) {
+            $user = \App\Models\User::where('email', $role.'@sela.test')->firstOrFail();
+
+            $this->actingAs($user)
+                ->postJson('/data/action/adjust', $data)
+                ->assertForbidden();
+        }
+
+        $this->assertDatabaseCount('penyesuaian_stok', $count);
+        $this->assertEquals($ingredient, $db->table('bahan_baku')->find($ingredient->id));
+    }
 }
