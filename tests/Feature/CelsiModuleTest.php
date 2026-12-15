@@ -280,4 +280,101 @@ class CelsiModuleTest extends TestCase
         $this->assertDatabaseCount('penyesuaian_stok', $count);
         $this->assertEquals($ingredient, $db->table('bahan_baku')->find($ingredient->id));
     }
+
+    public function test_stock_adjustment_approval(): void
+    {
+        $db = \Illuminate\Support\Facades\DB::class;
+        $warehouse = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $b = $db::table('bahan_baku')->where('nama', 'Biji kopi')->first();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/adjust', [
+                'ingredient' => $b->id,
+                'type' => 'Waste',
+                'qty' => 10,
+                'cost' => 0,
+                'reason' => 'Bahan rusak'
+            ])->assertOk();
+
+        $id = $db::table('penyesuaian_stok')->latest('id')->value('id');
+
+        $this->postJson('/data/action/approveadj', ['id' => $id])
+            ->assertForbidden();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/approveadj', ['id' => $id])
+            ->assertOk();
+
+        $this->assertDatabaseHas('penyesuaian_stok', [
+            'id' => $id,
+            'status' => 'Dibukukan',
+            'disetujui_oleh' => $owner->id
+        ]);
+
+        $this->assertDatabaseHas('kartu_stok', [
+            'penyesuaian_stok_id' => $id,
+            'perubahan' => -10,
+            'saldo' => $b->stok_fisik - 10
+        ]);
+
+        $this->postJson('/data/action/approveadj', ['id' => $id])
+            ->assertUnprocessable();
+
+        $this->assertEquals(
+            $b->stok_fisik - 10,
+            $db::table('bahan_baku')->find($b->id)->stok_fisik
+        );
+
+        $this->assertEquals(1, $db::table('kartu_stok')
+            ->where('penyesuaian_stok_id', $id)->count());
+    }
+
+    public function test_stock_adjustment_rejection_and_limits(): void
+    {
+        $db = \Illuminate\Support\Facades\DB::class;
+        $warehouse = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $b = $db::table('bahan_baku')->where('nama', 'Biji kopi')->first();
+
+        $cases = [
+            ['Waste', 10],
+            ['Waste', $b->stok_fisik + 1],
+            ['Saldo awal', 100]
+        ];
+
+        foreach ($cases as $i => [$type, $qty]) {
+            $this->actingAs($warehouse)
+                ->postJson('/data/action/adjust', [
+                    'ingredient' => $b->id,
+                    'type' => $type,
+                    'qty' => $qty,
+                    'cost' => 180,
+                    'reason' => 'Pengujian penyesuaian stok'
+                ])->assertOk();
+
+            $id = $db::table('penyesuaian_stok')->latest('id')->value('id');
+            $this->actingAs($owner);
+
+            if ($i > 0) {
+                $this->postJson('/data/action/approveadj', ['id' => $id])
+                    ->assertUnprocessable();
+            }
+
+            $this->postJson('/data/action/rejectadj', ['id' => $id])
+                ->assertOk();
+
+            $this->assertDatabaseHas('penyesuaian_stok', [
+                'id' => $id,
+                'status' => 'Ditolak'
+            ]);
+
+            $this->assertDatabaseMissing('kartu_stok', [
+                'penyesuaian_stok_id' => $id
+            ]);
+
+            $this->assertEquals($b->stok_fisik,
+                $db::table('bahan_baku')->find($b->id)->stok_fisik);
+        }
+    }
 }
