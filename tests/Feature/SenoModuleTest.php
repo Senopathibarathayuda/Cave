@@ -296,4 +296,51 @@ class SenoModuleTest extends TestCase
 
         $this->assertEquals('owner', $owner->fresh()->role->nama);
     }
+
+    public function test_ingredient_model_relationships(): void
+    {
+        $ingredient = \App\Models\BahanBaku::where(
+            'nama', 'Biji kopi'
+        )->firstOrFail();
+
+        $this->assertEquals('g', $ingredient->satuan->nama);
+
+        $this->assertTrue(
+            $ingredient->satuan->daftarBahanBaku->contains($ingredient)
+        );
+
+        $this->assertNotEmpty($ingredient->daftarResepMenu);
+
+        foreach ($ingredient->daftarResepMenu as $recipe) {
+            $this->assertTrue($recipe->bahan->is($ingredient));
+            $this->assertNotNull($recipe->menu);
+            $this->assertGreaterThan(0, $recipe->jumlah);
+        }
+
+        $this->assertGreaterThanOrEqual(0, $ingredient->stok_fisik);
+        $this->assertGreaterThanOrEqual(0, $ingredient->stok_reservasi);
+        $this->assertLessThanOrEqual(
+            $ingredient->stok_fisik, $ingredient->stok_reservasi
+        );
+    }
+
+    public function test_ingredient_reservation_cannot_exceed_stock(): void
+    {
+        $ingredient = \App\Models\BahanBaku::firstOrFail();
+
+        $this->assertEquals('sela_test',
+            \Illuminate\Support\Facades\DB::selectOne(
+                'SELECT current_database() AS dbname'
+            )->dbname
+        );
+
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectExceptionCode('23514');
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($ingredient) {
+            $ingredient->update([
+                'stok_reservasi' => $ingredient->stok_fisik + 1
+            ]);
+        });
+    }
 }
