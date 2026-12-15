@@ -499,4 +499,109 @@ class CelsiModuleTest extends TestCase
                 ->where('status', 'Dikembalikan')->sum('nominal')
         );
     }
+
+    public function test_sales_report_calculation(): void
+    {
+        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+
+        $this->actingAs($cashier);
+
+        $id = $this->postJson('/data/action/checkout', [
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+            'cart' => [$menu->id => 2],
+            'service' => 'Takeaway',
+            'payment' => 'Tunai'
+        ])->assertOk()->json('order_id');
+
+        $this->postJson('/data/action/pay', [
+            'id' => $id,
+            'key' => (string) \Illuminate\Support\Str::uuid()
+        ])->assertOk();
+
+        foreach (['Antrean', 'Diproses', 'Siap disajikan'] as $status) {
+            $this->postJson('/data/action/advance', [
+                'id' => $id,
+                'expected' => $status
+            ])->assertOk();
+        }
+
+        $payment = \Illuminate\Support\Facades\DB::table('pembayaran')
+            ->where('pesanan_id', $id)->first();
+
+        $this->postJson('/data/action/refund', [
+            'id' => $id,
+            'payment_id' => $payment->id,
+            'qty' => 5000,
+            'reason' => 'Refund test'
+        ])->assertOk();
+
+        $refund = \Illuminate\Support\Facades\DB::table('refund')
+            ->where('pembayaran_id', $payment->id)->first();
+
+        $data = ['id' => $id, 'refund_id' => $refund->id];
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/refundapprove', $data)
+            ->assertOk();
+
+        $this->actingAs($cashier)
+            ->postJson('/data/action/refundpost', $data)
+            ->assertOk();
+
+        $report = $this->actingAs($owner)
+            ->getJson('/data/report')
+            ->assertOk();
+
+        $this->assertEquals(56000, $report->json('gross'));
+        $this->assertEquals(5000, $report->json('refund'));
+        $this->assertEquals(12480, $report->json('cost'));
+        $this->assertEquals(51000, $report->json('net'));
+        $this->assertEquals(38520, $report->json('margin'));
+        $this->assertEquals('House Latte', $report->json('menu.0.name'));
+        $this->assertEquals(2, $report->json('menu.0.qty'));
+
+        $date = now()->toDateString();
+
+        $this->getJson('/data/report?from='.$date.'&to='.$date)
+            ->assertOk()
+            ->assertJsonPath('gross', 56000);
+
+        $yesterday = now()->subDay()->toDateString();
+
+        $this->getJson('/data/report?to='.$yesterday)
+            ->assertOk()
+            ->assertJsonPath('gross', 0)
+            ->assertJsonPath('refund', 0);
+    }
+
+    public function test_sales_report_validation_and_access(): void
+    {
+        $this->getJson('/data/report')->assertUnauthorized();
+
+        foreach (['customer', 'cashier', 'warehouse'] as $role) {
+            $user = \App\Models\User::where(
+                'email', $role.'@sela.test'
+            )->firstOrFail();
+
+            $this->actingAs($user)
+                ->getJson('/data/report')
+                ->assertForbidden();
+        }
+
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $this->actingAs($owner);
+
+        $this->getJson('/data/report?from=invalid')
+            ->assertUnprocessable();
+
+        $this->getJson('/data/report?from=2026-12-15&to=2026-12-01')
+            ->assertUnprocessable();
+
+        $this->getJson('/data/report')
+            ->assertOk()
+            ->assertJsonPath('gross', 0)
+            ->assertJsonPath('net', 0);
+    }
 }
