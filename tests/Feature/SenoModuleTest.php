@@ -487,4 +487,81 @@ class SenoModuleTest extends TestCase
                 ->assertForbidden();
         }
     }
+
+    public function test_procurement_model_relationships(): void
+    {
+        $vendor = \App\Models\Vendor::firstOrFail();
+        $ingredient = \App\Models\BahanBaku::firstOrFail();
+        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+
+        $po = \App\Models\Pengadaan::create([
+            'vendor_id' => $vendor->id,
+            'dibuat_oleh' => $warehouse->id,
+            'status' => 'Diajukan'
+        ]);
+
+        $detail = $po->daftarDetailPengadaan()->create([
+            'bahan_baku_id' => $ingredient->id,
+            'jumlah' => 1000,
+            'harga' => 20
+        ]);
+
+        $this->assertTrue($po->vendor->is($vendor));
+        $this->assertTrue($po->dibuat_oleh()->first()->is($warehouse));
+        $this->assertTrue($vendor->daftarPengadaan->contains($po));
+        $this->assertTrue($detail->pengadaan->is($po));
+        $this->assertTrue($detail->bahan->is($ingredient));
+        $this->assertTrue(
+            $ingredient->daftarDetailPengadaan->contains($detail)
+        );
+
+        $this->assertCount(1, $po->daftarDetailPengadaan);
+        $this->assertEquals('Diajukan', $po->status);
+        $this->assertEquals(1000, $detail->jumlah);
+        $this->assertEquals(20, $detail->harga);
+    }
+
+    public function test_procurement_detail_constraints(): void
+    {
+        $vendor = \App\Models\Vendor::firstOrFail();
+        $ingredient = \App\Models\BahanBaku::firstOrFail();
+        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+
+        $po = \App\Models\Pengadaan::create([
+            'vendor_id' => $vendor->id,
+            'dibuat_oleh' => $warehouse->id,
+            'status' => 'Diajukan'
+        ]);
+
+        $data = [
+            'pengadaan_id' => $po->id,
+            'bahan_baku_id' => $ingredient->id,
+            'jumlah' => 100,
+            'harga' => 20
+        ];
+
+        \App\Models\DetailPengadaan::create($data);
+
+        $invalidIngredient = \App\Models\BahanBaku::max('id') + 1;
+
+        $cases = [
+            [array_replace($data, ['bahan_baku_id' => $invalidIngredient]), '23503'],
+            [array_replace($data, ['jumlah' => 0]), '23514'],
+            [$data, '23505']
+        ];
+
+        foreach ($cases as [$invalid, $code]) {
+            try {
+                \Illuminate\Support\Facades\DB::transaction(function () use ($invalid) {
+                    \App\Models\DetailPengadaan::create($invalid);
+                });
+
+                $this->fail('Detail pengadaan tidak valid seharusnya ditolak.');
+            } catch (\Illuminate\Database\QueryException $e) {
+                $this->assertEquals($code, $e->errorInfo[0]);
+            }
+        }
+
+        $this->assertCount(1, $po->fresh()->daftarDetailPengadaan);
+    }
 }
