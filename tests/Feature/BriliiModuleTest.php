@@ -84,4 +84,110 @@ class BriliiModuleTest extends TestCase
 
         $this->assertEquals($original, $recipe->fresh()->jumlah);
     }
+
+    public function test_menu_crud_and_search(): void
+    {
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $bahan = \App\Models\BahanBaku::where('nama', 'Biji kopi')->firstOrFail();
+
+        $this->actingAs($owner);
+
+        $data = [
+            'name' => 'Espresso Test',
+            'category' => 'Coffee',
+            'price' => 18000,
+            'desc' => 'Espresso dengan biji kopi.',
+            'art' => 'americano',
+            'active' => '1',
+            'r'.$bahan->id => 18
+        ];
+
+        $id = $this->postJson('/data/menu', $data)
+            ->assertOk()->json('id');
+
+        $this->assertDatabaseHas('menu', [
+            'id' => $id,
+            'nama' => 'Espresso Test'
+        ]);
+
+        $this->assertDatabaseHas('resep_menu', [
+            'menu_id' => $id,
+            'bahan_baku_id' => $bahan->id,
+            'jumlah' => 18
+        ]);
+
+        $data['name'] = 'Espresso Updated';
+        $data['price'] = 20000;
+        $data['r'.$bahan->id] = 20;
+
+        $this->putJson('/data/menu/'.$id, $data)->assertOk();
+
+        $this->getJson('/data/menu?q=Espresso Updated')
+            ->assertOk()
+            ->assertJsonPath('data.0.nama', 'Espresso Updated');
+
+        $this->assertDatabaseHas('resep_menu', [
+            'menu_id' => $id,
+            'jumlah' => 20
+        ]);
+
+        $this->deleteJson('/data/menu/'.$id)->assertOk();
+        $this->assertDatabaseMissing('menu', ['id' => $id]);
+        $this->assertDatabaseMissing('resep_menu', ['menu_id' => $id]);
+    }
+
+    public function test_menu_validation_preserves_existing_recipe(): void
+    {
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+        $bahan = \App\Models\BahanBaku::where('nama', 'Biji kopi')->firstOrFail();
+
+        $this->actingAs($owner);
+
+        $data = [
+            'name' => $menu->nama,
+            'category' => 'Coffee',
+            'price' => 28000,
+            'desc' => $menu->deskripsi,
+            'art' => 'latte',
+            'active' => '1',
+            'r'.$bahan->id => 18
+        ];
+
+        foreach ([
+            ['price' => 0],
+            ['category' => 'Invalid'],
+            ['r'.$bahan->id => -1],
+            ['r'.$bahan->id => 0]
+        ] as $invalid) {
+            $this->putJson('/data/menu/'.$menu->id,
+                array_replace($data, $invalid)
+            )->assertUnprocessable();
+        }
+
+        $this->assertEquals(28000, $menu->fresh()->harga);
+        $this->assertCount(2, $menu->fresh()->daftarResepMenu);
+    }
+
+    public function test_ordered_menu_cannot_be_deleted(): void
+    {
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+
+        $this->actingAs($customer)
+            ->postJson('/data/action/checkout', [
+                'key' => (string) \Illuminate\Support\Str::uuid(),
+                'cart' => [$menu->id => 1],
+                'service' => 'Takeaway',
+                'payment' => 'Tunai'
+            ])->assertOk();
+
+        $this->actingAs($owner)
+            ->deleteJson('/data/menu/'.$menu->id)
+            ->assertUnprocessable();
+
+        $this->assertDatabaseHas('menu', ['id' => $menu->id]);
+        $this->assertCount(2, $menu->fresh()->daftarResepMenu);
+    }
 }
