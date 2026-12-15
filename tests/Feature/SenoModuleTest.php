@@ -343,4 +343,82 @@ class SenoModuleTest extends TestCase
             ]);
         });
     }
+
+    public function test_ingredient_crud(): void
+    {
+        $user = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $this->actingAs($user);
+
+        $id = $this->postJson('/data/ingredient', [
+            'name' => 'Tepung Test',
+            'unit' => 'g',
+            'min' => 100
+        ])->assertOk()->json('id');
+
+        $this->assertDatabaseHas('bahan_baku', [
+            'id' => $id,
+            'nama' => 'Tepung Test',
+            'stok_minimum' => 100
+        ]);
+
+        $this->getJson('/data/ingredient/'.$id)
+            ->assertOk()
+            ->assertJsonPath('nama', 'Tepung Test');
+
+        $this->putJson('/data/ingredient/'.$id, [
+            'name' => 'Tepung Premium',
+            'min' => 200
+        ])->assertOk();
+
+        $this->assertDatabaseHas('bahan_baku', [
+            'id' => $id,
+            'nama' => 'Tepung Premium',
+            'stok_minimum' => 200
+        ]);
+
+        $this->deleteJson('/data/ingredient/'.$id)->assertOk();
+
+        $this->assertDatabaseMissing('bahan_baku', [
+            'id' => $id
+        ]);
+    }
+
+    public function test_ingredient_validation(): void
+    {
+        $user = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $this->actingAs($user);
+
+        foreach ([
+            ['name' => '', 'unit' => 'g', 'min' => 100],
+            ['name' => 'biji kopi', 'unit' => 'g', 'min' => 100],
+            ['name' => 'Bahan Test', 'unit' => 'invalid', 'min' => 100],
+            ['name' => 'Bahan Test', 'unit' => 'g', 'min' => -10],
+            ['name' => str_repeat('A', 101), 'unit' => 'g', 'min' => 100]
+        ] as $data) {
+            $this->postJson('/data/ingredient', $data)
+                ->assertUnprocessable();
+        }
+
+        $this->assertDatabaseMissing('bahan_baku', [
+            'nama' => 'Bahan Test'
+        ]);
+    }
+
+    public function test_ingredient_with_stock_cannot_be_deleted(): void
+    {
+        $user = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $ingredient = \App\Models\BahanBaku::where(
+            'nama', 'Biji kopi'
+        )->firstOrFail();
+
+        $this->assertGreaterThan(0, $ingredient->stok_fisik);
+
+        $this->actingAs($user)
+            ->deleteJson('/data/ingredient/'.$ingredient->id)
+            ->assertUnprocessable();
+
+        $this->assertDatabaseHas('bahan_baku', [
+            'id' => $ingredient->id
+        ]);
+    }
 }
