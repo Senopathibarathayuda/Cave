@@ -190,4 +190,114 @@ class BriliiModuleTest extends TestCase
         $this->assertDatabaseHas('menu', ['id' => $menu->id]);
         $this->assertCount(2, $menu->fresh()->daftarResepMenu);
     }
+
+    public function test_checkout_rejects_invalid_cart(): void
+    {
+        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+
+        $this->actingAs($customer);
+
+        $data = [
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+            'cart' => [$menu->id => 1],
+            'service' => 'Takeaway',
+            'payment' => 'Tunai'
+        ];
+
+        foreach ([
+            ['cart' => []],
+            ['cart' => [$menu->id => 0]],
+            ['cart' => [$menu->id => -1]],
+            ['cart' => [$menu->id => 101]],
+            ['service' => 'Dine-in'],
+            ['payment' => 'Invalid']
+        ] as $invalid) {
+            $this->postJson('/data/action/checkout',
+                array_replace($data, $invalid)
+            )->assertUnprocessable();
+        }
+
+        $this->assertDatabaseCount('pesanan', 0);
+        $this->assertDatabaseCount('detail_pesanan', 0);
+    }
+
+    public function test_insufficient_combined_stock_rolls_back_checkout(): void
+    {
+        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $latte = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+        $matcha = \App\Models\Menu::where('nama', 'Matcha Cloud')->firstOrFail();
+
+        $before = \Illuminate\Support\Facades\DB::table('bahan_baku')
+            ->orderBy('id')->pluck('stok_reservasi', 'id')->all();
+
+        $this->actingAs($customer)
+            ->postJson('/data/action/checkout', [
+                'key' => (string) \Illuminate\Support\Str::uuid(),
+                'cart' => [$latte->id => 20, $matcha->id => 20],
+                'service' => 'Takeaway',
+                'payment' => 'Tunai'
+            ])->assertUnprocessable();
+
+        $this->assertDatabaseCount('pesanan', 0);
+        $this->assertDatabaseCount('detail_pesanan', 0);
+        $this->assertDatabaseCount('kebutuhan_bahan_pesanan', 0);
+
+        $after = \Illuminate\Support\Facades\DB::table('bahan_baku')
+            ->orderBy('id')->pluck('stok_reservasi', 'id')->all();
+
+        $this->assertEquals($before, $after);
+    }
+
+    public function test_checkout_reservation_and_expiration(): void
+    {
+        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+        $milk = \App\Models\BahanBaku::where('nama', 'Susu segar')->firstOrFail();
+
+        $data = [
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+            'cart' => [$menu->id => 2],
+            'service' => 'Takeaway',
+            'payment' => 'Tunai'
+        ];
+
+        $this->actingAs($customer);
+
+        $id = $this->postJson('/data/action/checkout', $data)
+            ->assertOk()->json('order_id');
+
+        $this->postJson('/data/action/checkout', $data)
+            ->assertOk()->assertJsonPath('order_id', $id);
+
+        $this->assertDatabaseCount('pesanan', 1);
+        $this->assertDatabaseCount('detail_pesanan', 1);
+
+        $this->assertDatabaseHas('pesanan', [
+            'id' => $id,
+            'customer_id' => $customer->id,
+            'status' => 'Menunggu pembayaran',
+            'reservasi' => 'allocated'
+        ]);
+
+        $this->assertEquals(300, $milk->fresh()->stok_reservasi);
+        $this->assertEquals($milk->stok_fisik, $milk->fresh()->stok_fisik);
+
+        $this->travel(16)->minutes();
+
+        try {
+            $this->getJson('/data/state')->assertOk();
+
+            $this->assertDatabaseHas('pesanan', [
+                'id' => $id,
+                'status' => 'Kedaluwarsa',
+                'reservasi' => 'released'
+            ]);
+
+            $this->assertEquals(0, $milk->fresh()->stok_reservasi);
+            $this->assertEquals($milk->stok_fisik, $milk->fresh()->stok_fisik);
+        } finally {
+            $this->travelBack();
+        }
+    }
 }
