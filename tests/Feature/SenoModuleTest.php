@@ -421,4 +421,70 @@ class SenoModuleTest extends TestCase
             'id' => $ingredient->id
         ]);
     }
+
+    public function test_ingredient_search_is_case_insensitive(): void
+    {
+        $user = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $this->actingAs($user);
+
+        foreach (['biji kopi', 'BIJI KOPI', 'BiJi KoPi'] as $query) {
+            $this->getJson('/data/ingredient?q='.urlencode($query))
+                ->assertOk()
+                ->assertJsonPath('total', 1)
+                ->assertJsonPath('data.0.nama', 'Biji kopi');
+        }
+
+        $this->getJson('/data/ingredient?q=TidakDitemukanS10')
+            ->assertOk()
+            ->assertJsonCount(0, 'data')
+            ->assertJsonPath('total', 0);
+    }
+
+    public function test_ingredient_search_pagination(): void
+    {
+        $user = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $this->actingAs($user);
+
+        $ids = [];
+
+        for ($i = 1; $i <= 10; $i++) {
+            $ids[] = $this->postJson('/data/ingredient', [
+                'name' => 'S10 Bahan '.$i,
+                'unit' => 'g',
+                'min' => 0
+            ])->assertOk()->json('id');
+        }
+
+        $this->getJson('/data/ingredient?q=S10&page=1')
+            ->assertOk()
+            ->assertJsonPath('total', 10)
+            ->assertJsonPath('per_page', 8)
+            ->assertJsonPath('last_page', 2)
+            ->assertJsonCount(8, 'data')
+            ->assertJsonPath('data.0.id', $ids[0]);
+
+        $this->getJson('/data/ingredient?q=S10&page=2')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('current_page', 2)
+            ->assertJsonPath('data.0.id', $ids[8]);
+
+        $this->getJson('/data/ingredient?q=S10&page=3')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+    }
+
+    public function test_ingredient_search_access_restrictions(): void
+    {
+        $this->getJson('/data/ingredient?q=kopi')
+            ->assertUnauthorized();
+
+        foreach (['customer', 'cashier', 'owner'] as $role) {
+            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+
+            $this->actingAs($user)
+                ->getJson('/data/ingredient?q=kopi')
+                ->assertForbidden();
+        }
+    }
 }
