@@ -144,4 +144,58 @@ class CelsiModuleTest extends TestCase
 
         $this->assertDatabaseHas('satuan', ['id' => $unit->id]);
     }
+
+    public function test_stock_adjustment_relationships(): void
+    {
+        $adjustments = \App\Models\PenyesuaianStok::where(
+            'jenis', 'Saldo awal'
+        )->get();
+
+        $this->assertNotEmpty($adjustments);
+
+        foreach ($adjustments as $adjustment) {
+            $this->assertNotNull($adjustment->bahan);
+            $this->assertEquals('Dibukukan', $adjustment->status);
+
+            $creator = $adjustment->dibuat_oleh()->firstOrFail();
+            $approver = $adjustment->disetujui_oleh()->firstOrFail();
+
+            $this->assertEquals('warehouse', $creator->role->nama);
+            $this->assertEquals('owner', $approver->role->nama);
+            $this->assertCount(1, $adjustment->daftarKartuStok);
+
+            $this->assertTrue(
+                $adjustment->bahan->daftarPenyesuaianStok
+                    ->contains($adjustment)
+            );
+        }
+    }
+
+    public function test_initial_stock_ledger_consistency(): void
+    {
+        $entries = \App\Models\KartuStok::where(
+            'jenis', 'Saldo awal'
+        )->get();
+
+        $this->assertNotEmpty($entries);
+
+        foreach ($entries as $entry) {
+            $adjustment = $entry->penyesuaian_stok()->firstOrFail();
+            $ingredient = $entry->bahan;
+
+            $this->assertEquals($adjustment->bahan_baku_id, $ingredient->id);
+            $this->assertEquals($adjustment->jumlah, $entry->perubahan);
+            $this->assertEquals($ingredient->stok_fisik, $entry->saldo);
+            $this->assertEquals($ingredient->nilai_persediaan, $entry->nilai_saldo);
+            $this->assertEquals($adjustment->disetujui_oleh, $entry->dicatat_oleh);
+
+            $this->assertGreaterThan(
+                $adjustment->versi_stok, $ingredient->versi_stok
+            );
+
+            $this->assertTrue(
+                $ingredient->daftarKartuStok->contains($entry)
+            );
+        }
+    }
 }
