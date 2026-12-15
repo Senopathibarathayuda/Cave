@@ -300,4 +300,121 @@ class BriliiModuleTest extends TestCase
             $this->travelBack();
         }
     }
+
+    public function test_pos_cash_payment(): void
+    {
+        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
+        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+
+        $this->actingAs($cashier);
+
+        $id = $this->postJson('/data/action/checkout', [
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+            'cart' => [$menu->id => 2],
+            'service' => 'Dine-in',
+            'table' => '05',
+            'payment' => 'Tunai',
+            'customer_email' => $customer->email
+        ])->assertOk()->json('order_id');
+
+        $this->assertDatabaseHas('pesanan', [
+            'id' => $id,
+            'sumber' => 'POS',
+            'customer_id' => $customer->id,
+            'dibuat_oleh' => $cashier->id,
+            'nomor_meja' => '05',
+            'status' => 'Menunggu pembayaran'
+        ]);
+
+        $this->assertDatabaseMissing('pembayaran', [
+            'pesanan_id' => $id
+        ]);
+
+        $pay = [
+            'id' => $id,
+            'key' => (string) \Illuminate\Support\Str::uuid()
+        ];
+
+        $this->postJson('/data/action/pay', $pay)->assertOk();
+
+        $this->assertDatabaseHas('pembayaran', [
+            'pesanan_id' => $id,
+            'dicatat_oleh' => $cashier->id,
+            'metode' => 'Tunai',
+            'nominal' => $menu->harga * 2,
+            'dialokasikan' => true
+        ]);
+
+        $this->assertDatabaseHas('pesanan', [
+            'id' => $id,
+            'status' => 'Antrean'
+        ]);
+
+        $this->postJson('/data/action/pay', $pay)
+            ->assertUnprocessable();
+
+        $this->assertDatabaseCount('pembayaran', 1);
+    }
+
+    public function test_pos_qris_extra_payment_reference(): void
+    {
+        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+
+        $this->actingAs($cashier);
+
+        $id = $this->postJson('/data/action/checkout', [
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+            'cart' => [$menu->id => 1],
+            'service' => 'Takeaway',
+            'payment' => 'QRIS'
+        ])->assertOk()->json('order_id');
+
+        $this->postJson('/data/action/pay', [
+            'id' => $id,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+            'reference' => 'QRIS-TEST-001'
+        ])->assertOk();
+
+        $extra = [
+            'id' => $id,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+            'method' => 'QRIS',
+            'qty' => 5000
+        ];
+
+        $this->postJson('/data/action/recordextra', $extra)
+            ->assertUnprocessable();
+
+        $extra['reference'] = 'QRIS-TEST-001';
+
+        $this->postJson('/data/action/recordextra', $extra)
+            ->assertUnprocessable();
+
+        $this->assertDatabaseCount('pembayaran', 1);
+
+        $extra['reference'] = 'QRIS-TEST-002';
+
+        $this->postJson('/data/action/recordextra', $extra)
+            ->assertOk();
+
+        $this->postJson('/data/action/recordextra', $extra)
+            ->assertOk();
+
+        $this->assertDatabaseCount('pembayaran', 2);
+
+        $this->assertDatabaseHas('pembayaran', [
+            'pesanan_id' => $id,
+            'metode' => 'QRIS',
+            'nominal' => 5000,
+            'referensi' => 'QRIS-TEST-002',
+            'dialokasikan' => false
+        ]);
+
+        $this->assertDatabaseHas('pesanan', [
+            'id' => $id,
+            'status' => 'Antrean'
+        ]);
+    }
 }
