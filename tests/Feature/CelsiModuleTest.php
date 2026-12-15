@@ -377,4 +377,126 @@ class CelsiModuleTest extends TestCase
                 $db::table('bahan_baku')->find($b->id)->stok_fisik);
         }
     }
+
+    public function test_refund_workflow_and_payment_limits(): void
+    {
+        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+
+        $id = $this->actingAs($customer)
+            ->postJson('/data/action/checkout', [
+                'key' => (string) \Illuminate\Support\Str::uuid(),
+                'cart' => [$menu->id => 1],
+                'service' => 'Takeaway',
+                'payment' => 'Tunai'
+            ])->assertOk()->json('order_id');
+
+        $this->actingAs($cashier)
+            ->postJson('/data/action/pay', [
+                'id' => $id,
+                'key' => (string) \Illuminate\Support\Str::uuid()
+            ])->assertOk();
+
+        $payment = \App\Models\Pembayaran::where('pesanan_id', $id)->firstOrFail();
+
+        $data = [
+            'id' => $id,
+            'payment_id' => $payment->id,
+            'qty' => 10000,
+            'reason' => 'Refund pelanggan'
+        ];
+
+        $this->postJson('/data/action/refund', $data)
+            ->assertUnprocessable();
+
+        $this->postJson('/data/action/cancel', [
+            'id' => $id,
+            'reason' => 'Pesanan dibatalkan'
+        ])->assertOk();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/cancelapprove', [
+                'id' => $id
+            ])->assertOk();
+
+        $this->assertDatabaseHas('pesanan', [
+            'id' => $id,
+            'status' => 'Dibatalkan'
+        ]);
+
+        $this->actingAs($customer)
+            ->postJson('/data/action/refund', $data)
+            ->assertForbidden();
+
+        $this->actingAs($cashier);
+
+        $this->postJson('/data/action/refund',
+            array_replace($data, ['qty' => $payment->nominal + 1])
+        )->assertUnprocessable();
+
+        $this->postJson('/data/action/refund', $data)->assertOk();
+
+        $refund = \App\Models\Refund::where('pembayaran_id', $payment->id)
+            ->latest('id')->firstOrFail();
+
+        $request = ['id' => $id, 'refund_id' => $refund->id];
+
+        $this->postJson('/data/action/refund', $data)
+            ->assertUnprocessable();
+
+        $this->postJson('/data/action/refundapprove', $request)
+            ->assertForbidden();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/refundreject', $request)
+            ->assertOk();
+
+        $this->assertEquals('Ditolak', $refund->fresh()->status);
+
+        $this->actingAs($cashier)
+            ->postJson('/data/action/refund', $data)
+            ->assertOk();
+
+        $refund = \App\Models\Refund::where('pembayaran_id', $payment->id)
+            ->latest('id')->firstOrFail();
+
+        $request['refund_id'] = $refund->id;
+
+        $this->postJson('/data/action/refundpost', $request)
+            ->assertUnprocessable();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/refundapprove', $request)
+            ->assertOk();
+
+        $this->assertEquals('Disetujui', $refund->fresh()->status);
+
+        $this->actingAs($cashier)
+            ->postJson('/data/action/refundpost', $request)
+            ->assertOk();
+
+        $this->assertDatabaseHas('refund', [
+            'id' => $refund->id,
+            'nominal' => 10000,
+            'status' => 'Dikembalikan',
+            'disetujui_oleh' => $owner->id,
+            'diproses_oleh' => $cashier->id
+        ]);
+
+        $this->postJson('/data/action/refundpost', $request)
+            ->assertUnprocessable();
+
+        $this->postJson('/data/action/refund',
+            array_replace($data, [
+                'qty' => $payment->nominal - 10000 + 1
+            ])
+        )->assertUnprocessable();
+
+        $this->assertEquals(10000,
+            \App\Models\Refund::where('pembayaran_id', $payment->id)
+                ->where('status', 'Dikembalikan')->sum('nominal')
+        );
+    }
 }
