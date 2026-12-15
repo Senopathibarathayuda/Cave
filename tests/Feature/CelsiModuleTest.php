@@ -82,4 +82,66 @@ class CelsiModuleTest extends TestCase
             }
         }
     }
+
+    public function test_unit_crud_and_search(): void
+    {
+        $user = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $this->actingAs($user);
+
+        $id = $this->postJson('/data/unit', [
+            'name' => 'Liter'
+        ])->assertOk()->json('id');
+
+        $this->assertDatabaseHas('satuan', [
+            'id' => $id, 'nama' => 'Liter'
+        ]);
+
+        $this->putJson('/data/unit/'.$id, [
+            'name' => 'Kiloliter'
+        ])->assertOk();
+
+        $this->getJson('/data/unit?q=Kiloliter')
+            ->assertOk()
+            ->assertJsonPath('data.0.nama', 'Kiloliter');
+
+        $this->deleteJson('/data/unit/'.$id)->assertOk();
+        $this->assertDatabaseMissing('satuan', ['id' => $id]);
+
+        for ($i = 1; $i <= 9; $i++) {
+            $this->postJson('/data/unit', [
+                'name' => 'C06 Unit '.$i
+            ])->assertOk();
+        }
+
+        $this->getJson('/data/unit?q=C06')
+            ->assertOk()
+            ->assertJsonCount(8, 'data')
+            ->assertJsonPath('total', 9);
+    }
+
+    public function test_unit_validation_and_delete_protection(): void
+    {
+        $user = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $this->actingAs($user);
+
+        foreach (['', str_repeat('A', 41)] as $name) {
+            $this->postJson('/data/unit', ['name' => $name])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('name');
+        }
+
+        $this->postJson('/data/unit', ['name' => 'g'])
+            ->assertUnprocessable();
+
+        $unit = \App\Models\Satuan::where('nama', 'g')->firstOrFail();
+
+        $this->putJson('/data/unit/'.$unit->id, [
+            'name' => str_repeat('A', 41)
+        ])->assertUnprocessable();
+
+        $this->deleteJson('/data/unit/'.$unit->id)
+            ->assertUnprocessable();
+
+        $this->assertDatabaseHas('satuan', ['id' => $unit->id]);
+    }
 }
