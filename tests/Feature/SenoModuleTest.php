@@ -224,4 +224,76 @@ class SenoModuleTest extends TestCase
             )
         );
     }
+
+    public function test_owner_can_manage_staff_accounts(): void
+    {
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+
+        $data = [
+            'name' => 'Staff Test',
+            'email' => 'stafftest@sela.test',
+            'role' => 'cashier',
+            'active' => '1',
+            'password' => 'Staff12345!'
+        ];
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/staff', $data)
+            ->assertOk();
+
+        $staff = User::where('email', $data['email'])->firstOrFail();
+
+        $this->assertTrue($staff->is_active);
+        $this->assertEquals('cashier', $staff->role->nama);
+        $this->assertTrue(
+            \Illuminate\Support\Facades\Hash::check(
+                $data['password'], $staff->password
+            )
+        );
+
+        $data['id'] = $staff->id;
+        $data['active'] = '0';
+        unset($data['password']);
+
+        $this->postJson('/data/action/staff', $data)->assertOk();
+
+        $this->assertFalse($staff->fresh()->is_active);
+
+        $this->actingAs($staff->fresh())
+            ->getJson('/data/state')
+            ->assertForbidden();
+    }
+
+    public function test_staff_management_is_restricted(): void
+    {
+        $data = [
+            'name' => 'Unauthorized Staff',
+            'email' => 'unauthorized@sela.test',
+            'role' => 'cashier',
+            'active' => '1',
+            'password' => 'Staff12345!'
+        ];
+
+        foreach (['customer', 'cashier', 'warehouse'] as $role) {
+            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+
+            $this->actingAs($user)
+                ->postJson('/data/action/staff', $data)
+                ->assertForbidden();
+        }
+
+        $this->assertDatabaseMissing('users', [
+            'email' => $data['email']
+        ]);
+
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $data['id'] = $owner->id;
+        $data['email'] = $owner->email;
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/staff', $data)
+            ->assertUnprocessable();
+
+        $this->assertEquals('owner', $owner->fresh()->role->nama);
+    }
 }
