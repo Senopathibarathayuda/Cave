@@ -564,4 +564,90 @@ class SenoModuleTest extends TestCase
 
         $this->assertCount(1, $po->fresh()->daftarDetailPengadaan);
     }
+
+    public function test_procurement_submission(): void
+    {
+        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $vendor = \App\Models\Vendor::firstOrFail();
+        $ingredients = \App\Models\BahanBaku::orderBy('id')->take(2)->get();
+
+        $first = $ingredients[0];
+        $second = $ingredients[1];
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/purchase', [
+                'vendor' => $vendor->id,
+                'q'.$first->id => 100,
+                'c'.$first->id => 20,
+                'q'.$second->id => 200,
+                'c'.$second->id => 30
+            ])->assertOk();
+
+        $po = \App\Models\Pengadaan::latest('id')->firstOrFail();
+
+        $this->assertEquals($vendor->id, $po->vendor_id);
+        $this->assertEquals($warehouse->id, $po->dibuat_oleh);
+        $this->assertEquals('Diajukan', $po->status);
+        $this->assertCount(2, $po->daftarDetailPengadaan);
+
+        $this->assertDatabaseHas('detail_pengadaan', [
+            'pengadaan_id' => $po->id,
+            'bahan_baku_id' => $first->id,
+            'jumlah' => 100,
+            'harga' => 20
+        ]);
+
+        $this->assertDatabaseHas('detail_pengadaan', [
+            'pengadaan_id' => $po->id,
+            'bahan_baku_id' => $second->id,
+            'jumlah' => 200,
+            'harga' => 30
+        ]);
+
+        $this->assertEquals($first->stok_fisik, $first->fresh()->stok_fisik);
+        $this->assertEquals($second->stok_fisik, $second->fresh()->stok_fisik);
+    }
+
+    public function test_invalid_procurement_rolls_back(): void
+    {
+        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $vendor = \App\Models\Vendor::firstOrFail();
+        $ingredients = \App\Models\BahanBaku::orderBy('id')->take(2)->get();
+
+        $first = $ingredients[0];
+        $second = $ingredients[1];
+
+        $headers = \App\Models\Pengadaan::count();
+        $details = \App\Models\DetailPengadaan::count();
+
+        $this->actingAs($warehouse);
+
+        $this->postJson('/data/action/purchase', [
+            'vendor' => \App\Models\Vendor::max('id') + 1
+        ])->assertNotFound();
+
+        $this->postJson('/data/action/purchase', [
+            'vendor' => $vendor->id
+        ])->assertUnprocessable();
+
+        $this->postJson('/data/action/purchase', [
+            'vendor' => $vendor->id,
+            'q'.$first->id => 100,
+            'c'.$first->id => 20,
+            'q'.$second->id => -10,
+            'c'.$second->id => 30
+        ])->assertUnprocessable();
+
+        $this->postJson('/data/action/purchase', [
+            'vendor' => $vendor->id,
+            'q'.$first->id => 100,
+            'c'.$first->id => -20
+        ])->assertUnprocessable();
+
+        $this->assertDatabaseCount('pengadaan', $headers);
+        $this->assertDatabaseCount('detail_pengadaan', $details);
+
+        $this->assertEquals($first->stok_fisik, $first->fresh()->stok_fisik);
+        $this->assertEquals($second->stok_fisik, $second->fresh()->stok_fisik);
+    }
 }
