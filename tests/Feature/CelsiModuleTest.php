@@ -604,4 +604,107 @@ class CelsiModuleTest extends TestCase
             ->assertJsonPath('gross', 0)
             ->assertJsonPath('net', 0);
     }
+
+    public function test_procurement_report_data(): void
+    {
+        $warehouse = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $vendor = \App\Models\Vendor::firstOrFail();
+        $ingredient = \App\Models\BahanBaku::firstOrFail();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/purchase', [
+                'vendor' => $vendor->id,
+                'q'.$ingredient->id => 1000,
+                'c'.$ingredient->id => 20
+            ])->assertOk();
+
+        $po = \App\Models\Pengadaan::latest('id')->firstOrFail();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/poapprove', [
+                'id' => $po->id
+            ])->assertOk();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/receive', [
+                'id' => $po->id,
+                'q'.$ingredient->id => 600,
+                'key' => (string) \Illuminate\Support\Str::uuid()
+            ])->assertOk();
+
+        $state = $this->actingAs($owner)
+            ->getJson('/data/state')->assertOk();
+
+        $purchase = collect($state->json('purchases'))
+            ->firstWhere('id', $po->id);
+
+        $this->assertNotNull($purchase);
+        $this->assertEquals($vendor->id, $purchase['vendor']);
+        $this->assertEquals('Diterima sebagian', $purchase['status']);
+        $this->assertNotEmpty($purchase['date']);
+
+        $items = collect($purchase['items']);
+
+        $this->assertCount(1, $items);
+        $this->assertEquals(1000, $items->sum('qty'));
+        $this->assertEquals(600, $items->sum('received'));
+
+        $planned = $items->sum(fn ($i) => $i['qty'] * $i['cost']);
+        $received = $items->sum(fn ($i) => $i['received'] * $i['cost']);
+
+        $this->assertEquals(20000, $planned);
+        $this->assertEquals(12000, $received);
+    }
+
+    public function test_inventory_report_matches_stock_ledger(): void
+    {
+        $warehouse = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $ingredient = \App\Models\BahanBaku::where('nama', 'Susu segar')->firstOrFail();
+
+        $initial = $ingredient->stok_fisik;
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/adjust', [
+                'ingredient' => $ingredient->id,
+                'type' => 'Waste',
+                'qty' => 50,
+                'cost' => 0,
+                'reason' => 'Bahan rusak'
+            ])->assertOk();
+
+        $adjustment = \App\Models\PenyesuaianStok::latest('id')->firstOrFail();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/approveadj', [
+                'id' => $adjustment->id
+            ])->assertOk();
+
+        $state = $this->getJson('/data/state')->assertOk();
+
+        $stock = collect($state->json('ingredients'))
+            ->firstWhere('id', $ingredient->id);
+
+        $ledger = collect($state->json('ledger'))
+            ->firstWhere('id', $ingredient->id);
+
+        $this->assertNotNull($stock);
+        $this->assertNotNull($ledger);
+        $this->assertEquals('Waste', $ledger['reason']);
+        $this->assertEquals(-50, $ledger['delta']);
+        $this->assertEquals($initial - 50, $ledger['balance']);
+        $this->assertEquals($ledger['balance'], $stock['qty']);
+        $this->assertEquals($ingredient->fresh()->stok_fisik, $stock['qty']);
+        $this->assertNotEmpty($ledger['date']);
+
+        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+
+        $this->actingAs($customer)
+            ->getJson('/data/state')
+            ->assertOk()
+            ->assertJsonPath('ledger', [])
+            ->assertJsonPath('purchases', [])
+            ->assertJsonPath('ingredients', []);
+    }
 }
