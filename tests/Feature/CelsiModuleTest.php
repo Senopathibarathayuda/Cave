@@ -707,4 +707,111 @@ class CelsiModuleTest extends TestCase
             ->assertJsonPath('purchases', [])
             ->assertJsonPath('ingredients', []);
     }
+
+    public function test_category_crud_pagination_and_protection(): void
+    {
+        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $this->actingAs($owner);
+
+        for ($i = 1; $i <= 9; $i++) {
+            $this->postJson('/data/category', [
+                'name' => 'C13 Category '.$i
+            ])->assertOk();
+        }
+
+        $this->getJson('/data/category?q=C13')
+            ->assertOk()
+            ->assertJsonCount(8, 'data')
+            ->assertJsonPath('total', 9);
+
+        $this->getJson('/data/category?q=C13&page=2')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+
+        $category = \App\Models\KategoriMenu::where(
+            'nama', 'C13 Category 1'
+        )->firstOrFail();
+
+        $url = '/data/category/'.$category->id;
+
+        $this->putJson($url, ['name' => 'C13 Updated'])
+            ->assertOk();
+
+        $this->getJson($url)
+            ->assertOk()
+            ->assertJsonPath('nama', 'C13 Updated');
+
+        $this->postJson('/data/category', [
+            'name' => 'c13 updated'
+        ])->assertUnprocessable();
+
+        $this->postJson('/data/category', [
+            'name' => ''
+        ])->assertUnprocessable();
+
+        $this->deleteJson($url)->assertOk();
+        $this->getJson($url)->assertNotFound();
+
+        $menu = \App\Models\Menu::firstOrFail();
+
+        $this->deleteJson('/data/category/'.$menu->kategori_menu_id)
+            ->assertUnprocessable();
+
+        $this->assertDatabaseHas('kategori_menu', [
+            'id' => $menu->kategori_menu_id
+        ]);
+    }
+
+    public function test_master_resource_access_permissions(): void
+    {
+        $resources = [
+            'category' => ['kategori_menu', 'owner'],
+            'menu' => ['menu', 'owner'],
+            'ingredient' => ['bahan_baku', 'warehouse'],
+            'unit' => ['satuan', 'warehouse'],
+            'vendor' => ['vendor', 'warehouse']
+        ];
+
+        foreach ($resources as $resource => [$table, $allowed]) {
+            $url = '/data/'.$resource;
+
+            $this->getJson($url)->assertUnauthorized();
+
+            $this->postJson($url, [
+                'name' => 'Blocked'
+            ])->assertUnauthorized();
+        }
+
+        foreach (['owner', 'warehouse', 'cashier', 'customer'] as $role) {
+            $user = \App\Models\User::where(
+                'email', $role.'@sela.test'
+            )->firstOrFail();
+
+            $this->actingAs($user);
+
+            foreach ($resources as $resource => [$table, $allowed]) {
+                $id = \Illuminate\Support\Facades\DB::table($table)->value('id');
+                $url = '/data/'.$resource;
+                $status = $role === $allowed ? 200 : 403;
+
+                $this->getJson($url)->assertStatus($status);
+                $this->getJson($url.'/'.$id)->assertStatus($status);
+
+                if ($role !== $allowed) {
+                    $this->postJson($url, [
+                        'name' => 'Blocked'
+                    ])->assertForbidden();
+
+                    $this->putJson($url.'/'.$id, [
+                        'name' => 'Blocked'
+                    ])->assertForbidden();
+
+                    $this->deleteJson($url.'/'.$id)->assertForbidden();
+
+                    $this->assertDatabaseHas($table, ['id' => $id]);
+                    $this->assertDatabaseMissing($table, ['nama' => 'Blocked']);
+                }
+            }
+        }
+    }
 }
