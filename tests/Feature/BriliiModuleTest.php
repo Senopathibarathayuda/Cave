@@ -417,4 +417,135 @@ class BriliiModuleTest extends TestCase
             'status' => 'Antrean'
         ]);
     }
+
+    public function test_production_uses_recipe_snapshot(): void
+    {
+        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+
+        $id = $this->actingAs($customer)->postJson('/data/action/checkout', [
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+            'cart' => [$menu->id => 2],
+            'service' => 'Takeaway',
+            'payment' => 'Tunai'
+        ])->assertOk()->json('order_id');
+
+        $order = \App\Models\Pesanan::findOrFail($id);
+        $line = $order->daftarDetailPesanan()->firstOrFail();
+        $needs = $line->daftarKebutuhanBahanPesanan()->get();
+
+        $this->assertCount(2, $needs);
+
+        $before = [];
+
+        foreach ($needs as $need) {
+            $before[$need->bahan_baku_id] = $need->bahan;
+
+            $this->assertEquals($need->jumlah_per_porsi * 2, $need->jumlah);
+            $this->assertEquals($need->jumlah, $need->bahan->stok_reservasi);
+        }
+
+        $recipe = \App\Models\ResepMenu::where('menu_id', $menu->id)->firstOrFail();
+        $recipe->update(['jumlah' => $recipe->jumlah + 1]);
+
+        $this->actingAs($cashier)->postJson('/data/action/pay', [
+            'id' => $id,
+            'key' => (string) \Illuminate\Support\Str::uuid()
+        ])->assertOk();
+
+        $this->postJson('/data/action/advance', [
+            'id' => $id,
+            'expected' => 'Antrean'
+        ])->assertOk();
+
+        $this->assertEquals('used', $order->fresh()->reservasi);
+
+        foreach ($needs as $need) {
+            $initial = $before[$need->bahan_baku_id];
+            $stock = $need->bahan()->firstOrFail();
+
+            $ledger = $order->daftarKartuStok()
+                ->where('bahan_baku_id', $stock->id)->firstOrFail();
+
+            $this->assertEquals($initial->stok_fisik - $need->jumlah, $stock->stok_fisik);
+            $this->assertEquals(0, $stock->stok_reservasi);
+            $this->assertEquals('Produksi', $ledger->jenis);
+            $this->assertEquals(-$need->jumlah, $ledger->perubahan);
+            $this->assertEquals($stock->stok_fisik, $ledger->saldo);
+            $this->assertEquals(abs($ledger->perubahan_nilai), $need->fresh()->biaya);
+        }
+
+        $this->postJson('/data/action/advance', [
+            'id' => $id,
+            'expected' => 'Antrean'
+        ])->assertUnprocessable();
+
+        foreach (['Diproses', 'Siap disajikan'] as $status) {
+            $this->postJson('/data/action/advance', [
+                'id' => $id,
+                'expected' => $status
+            ])->assertOk();
+        }
+
+        $this->assertEquals('Selesai', $order->fresh()->status);
+        $this->assertNotNull($order->fresh()->selesai_at);
+
+        $this->assertEquals(
+            $needs->count(),
+            $order->daftarKartuStok()->count()
+        );
+
+        $this->assertEquals([
+            'Menunggu pembayaran',
+            'Antrean',
+            'Diproses',
+            'Siap disajikan',
+            'Selesai'
+        ], $order->daftarRiwayatStatusPesanan()
+            ->orderBy('id')->pluck('status')->all());
+    }
+
+    public function test_production_rolls_back_when_reservation_is_missing(): void
+    {
+        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+
+        $id = $this->actingAs($cashier)->postJson('/data/action/checkout', [
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+            'cart' => [$menu->id => 1],
+            'service' => 'Takeaway',
+            'payment' => 'Tunai'
+        ])->assertOk()->json('order_id');
+
+        $this->postJson('/data/action/pay', [
+            'id' => $id,
+            'key' => (string) \Illuminate\Support\Str::uuid()
+        ])->assertOk();
+
+        $order = \App\Models\Pesanan::findOrFail($id);
+
+        $needs = $order->daftarDetailPesanan()->firstOrFail()
+            ->daftarKebutuhanBahanPesanan()->orderBy('id')->get();
+
+        $this->assertCount(2, $needs);
+
+        $needs->last()->bahan->update(['stok_reservasi' => 0]);
+
+        $first = $needs->first()->bahan()->firstOrFail();
+
+        $this->postJson('/data/action/advance', [
+            'id' => $id,
+            'expected' => 'Antrean'
+        ])->assertUnprocessable();
+
+        $this->assertEquals('Antrean', $order->fresh()->status);
+        $this->assertEquals('allocated', $order->fresh()->reservasi);
+        $this->assertEquals($first->stok_fisik, $first->fresh()->stok_fisik);
+        $this->assertEquals($first->stok_reservasi, $first->fresh()->stok_reservasi);
+        $this->assertEquals($first->nilai_persediaan, $first->fresh()->nilai_persediaan);
+        $this->assertEquals(0, $order->daftarKartuStok()->count());
+        $this->assertEquals(0, $needs->first()->fresh()->biaya);
+        $this->assertEquals(2, $order->daftarRiwayatStatusPesanan()->count());
+    }
 }
