@@ -650,4 +650,157 @@ class SenoModuleTest extends TestCase
         $this->assertEquals($first->stok_fisik, $first->fresh()->stok_fisik);
         $this->assertEquals($second->stok_fisik, $second->fresh()->stok_fisik);
     }
+
+    public function test_procurement_approval_workflow(): void
+    {
+        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $vendor = \App\Models\Vendor::firstOrFail();
+        $ingredient = \App\Models\BahanBaku::firstOrFail();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/purchase', [
+                'vendor' => $vendor->id,
+                'q'.$ingredient->id => 1000,
+                'c'.$ingredient->id => 20
+            ])->assertOk();
+
+        $po = \App\Models\Pengadaan::latest('id')->firstOrFail();
+
+        $this->postJson('/data/action/poapprove', [
+            'id' => $po->id
+        ])->assertForbidden();
+
+        $this->assertEquals('Diajukan', $po->fresh()->status);
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/poapprove', [
+                'id' => $po->id
+            ])->assertOk();
+
+        $this->assertDatabaseHas('pengadaan', [
+            'id' => $po->id,
+            'status' => 'Disetujui',
+            'diputuskan_oleh' => $owner->id
+        ]);
+
+        $this->assertNotNull($po->fresh()->diputuskan_at);
+
+        $this->postJson('/data/action/poapprove', [
+            'id' => $po->id
+        ])->assertUnprocessable();
+
+        $this->postJson('/data/action/poreject', [
+            'id' => $po->id,
+            'reason' => 'Ditolak'
+        ])->assertUnprocessable();
+
+        $this->postJson('/data/action/poclose', [
+            'id' => $po->id,
+            'reason' => 'Ditutup'
+        ])->assertUnprocessable();
+
+        $this->assertEquals('Disetujui', $po->fresh()->status);
+        $this->assertEquals($ingredient->stok_fisik, $ingredient->fresh()->stok_fisik);
+    }
+
+    public function test_procurement_rejection_requires_reason(): void
+    {
+        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $vendor = \App\Models\Vendor::firstOrFail();
+        $ingredient = \App\Models\BahanBaku::firstOrFail();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/purchase', [
+                'vendor' => $vendor->id,
+                'q'.$ingredient->id => 100,
+                'c'.$ingredient->id => 20
+            ])->assertOk();
+
+        $po = \App\Models\Pengadaan::latest('id')->firstOrFail();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/poreject', [
+                'id' => $po->id
+            ])->assertUnprocessable();
+
+        $this->assertEquals('Diajukan', $po->fresh()->status);
+
+        $this->postJson('/data/action/poreject', [
+            'id' => $po->id,
+            'reason' => 'Anggaran tidak mencukupi'
+        ])->assertOk();
+
+        $this->assertDatabaseHas('pengadaan', [
+            'id' => $po->id,
+            'status' => 'Ditolak',
+            'diputuskan_oleh' => $owner->id,
+            'alasan' => 'Anggaran tidak mencukupi'
+        ]);
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/receive', [
+                'id' => $po->id,
+                'q'.$ingredient->id => 100,
+                'key' => (string) \Illuminate\Support\Str::uuid()
+            ])->assertUnprocessable();
+
+        $this->assertDatabaseMissing('penerimaan', [
+            'pengadaan_id' => $po->id
+        ]);
+    }
+
+    public function test_partial_procurement_can_be_closed(): void
+    {
+        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $vendor = \App\Models\Vendor::firstOrFail();
+        $ingredient = \App\Models\BahanBaku::firstOrFail();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/purchase', [
+                'vendor' => $vendor->id,
+                'q'.$ingredient->id => 1000,
+                'c'.$ingredient->id => 20
+            ])->assertOk();
+
+        $po = \App\Models\Pengadaan::latest('id')->firstOrFail();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/poapprove', [
+                'id' => $po->id
+            ])->assertOk();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/receive', [
+                'id' => $po->id,
+                'q'.$ingredient->id => 600,
+                'key' => (string) \Illuminate\Support\Str::uuid()
+            ])->assertOk();
+
+        $this->assertEquals('Diterima sebagian', $po->fresh()->status);
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/poclose', [
+                'id' => $po->id,
+                'reason' => 'Sisa barang tidak tersedia'
+            ])->assertOk();
+
+        $this->assertEquals('Ditutup sebagian', $po->fresh()->status);
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/receive', [
+                'id' => $po->id,
+                'q'.$ingredient->id => 400,
+                'key' => (string) \Illuminate\Support\Str::uuid()
+            ])->assertUnprocessable();
+
+        $this->assertEquals(
+            $ingredient->stok_fisik + 600,
+            $ingredient->fresh()->stok_fisik
+        );
+
+        $this->assertCount(1, $po->fresh()->daftarPenerimaan);
+    }
 }
