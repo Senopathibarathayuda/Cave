@@ -15,8 +15,8 @@ class CelsiModuleTest extends TestCase
     protected function beforeRefreshingDatabase()
     {
         if (config('database.default') !== 'pgsql' ||
-            config('database.connections.pgsql.database') !== 'sela_test' || !app()->environment('testing') || config('database.connections.pgsql.host') !== 'db' || \Illuminate\Support\Facades\DB::selectOne('SELECT current_database() AS dbname')->dbname !== 'sela_test') {
-            throw new \RuntimeException('Gunakan database sela_test.');
+            config('database.connections.pgsql.database') !== 'cave_test' || !app()->environment('testing') || config('database.connections.pgsql.host') !== 'db' || \Illuminate\Support\Facades\DB::selectOne('SELECT current_database() AS dbname')->dbname !== 'cave_test') {
+            throw new \RuntimeException('Gunakan database cave_test.');
         }
     }
 
@@ -85,7 +85,7 @@ class CelsiModuleTest extends TestCase
 
     public function test_unit_crud_and_search(): void
     {
-        $user = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $user = \App\Models\User::where('email', 'warehouse@cave.test')->firstOrFail();
         $this->actingAs($user);
 
         $id = $this->postJson('/data/unit', [
@@ -121,7 +121,7 @@ class CelsiModuleTest extends TestCase
 
     public function test_unit_validation_and_delete_protection(): void
     {
-        $user = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $user = \App\Models\User::where('email', 'warehouse@cave.test')->firstOrFail();
         $this->actingAs($user);
 
         foreach (['', str_repeat('A', 41)] as $name) {
@@ -202,7 +202,7 @@ class CelsiModuleTest extends TestCase
     public function test_stock_adjustment_requests(): void
     {
         $db = \Illuminate\Support\Facades\DB::connection();
-        $user = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $user = \App\Models\User::where('email', 'warehouse@cave.test')->firstOrFail();
         $ingredient = $db->table('bahan_baku')->first();
         $ledgerCount = $db->table('kartu_stok')->count();
 
@@ -255,7 +255,7 @@ class CelsiModuleTest extends TestCase
             'reason' => 'Bahan rusak'
         ];
 
-        $user = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $user = \App\Models\User::where('email', 'warehouse@cave.test')->firstOrFail();
         $this->actingAs($user);
 
         foreach ([
@@ -270,7 +270,7 @@ class CelsiModuleTest extends TestCase
         }
 
         foreach (['customer', 'cashier', 'owner'] as $role) {
-            $user = \App\Models\User::where('email', $role.'@sela.test')->firstOrFail();
+            $user = \App\Models\User::where('email', $role.'@cave.test')->firstOrFail();
 
             $this->actingAs($user)
                 ->postJson('/data/action/adjust', $data)
@@ -284,8 +284,8 @@ class CelsiModuleTest extends TestCase
     public function test_stock_adjustment_approval(): void
     {
         $db = \Illuminate\Support\Facades\DB::class;
-        $warehouse = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $warehouse = \App\Models\User::where('email', 'warehouse@cave.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
         $b = $db::table('bahan_baku')->where('nama', 'Biji kopi')->first();
 
         $this->actingAs($warehouse)
@@ -333,8 +333,8 @@ class CelsiModuleTest extends TestCase
     public function test_stock_adjustment_rejection_and_limits(): void
     {
         $db = \Illuminate\Support\Facades\DB::class;
-        $warehouse = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $warehouse = \App\Models\User::where('email', 'warehouse@cave.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
         $b = $db::table('bahan_baku')->where('nama', 'Biji kopi')->first();
 
         $cases = [
@@ -380,9 +380,9 @@ class CelsiModuleTest extends TestCase
 
     public function test_refund_workflow_and_payment_limits(): void
     {
-        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
-        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $customer = \App\Models\User::where('email', 'customer@cave.test')->firstOrFail();
+        $cashier = \App\Models\User::where('email', 'cashier@cave.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
 
         $id = $this->actingAs($customer)
@@ -502,8 +502,8 @@ class CelsiModuleTest extends TestCase
 
     public function test_sales_report_calculation(): void
     {
-        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $cashier = \App\Models\User::where('email', 'cashier@cave.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
 
         $this->actingAs($cashier);
@@ -582,7 +582,7 @@ class CelsiModuleTest extends TestCase
 
         foreach (['customer', 'cashier', 'warehouse'] as $role) {
             $user = \App\Models\User::where(
-                'email', $role.'@sela.test'
+                'email', $role.'@cave.test'
             )->firstOrFail();
 
             $this->actingAs($user)
@@ -590,7 +590,7 @@ class CelsiModuleTest extends TestCase
                 ->assertForbidden();
         }
 
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
         $this->actingAs($owner);
 
         $this->getJson('/data/report?from=invalid')
@@ -607,8 +607,8 @@ class CelsiModuleTest extends TestCase
 
     public function test_procurement_report_data(): void
     {
-        $warehouse = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $warehouse = \App\Models\User::where('email', 'warehouse@cave.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
         $vendor = \App\Models\Vendor::firstOrFail();
         $ingredient = \App\Models\BahanBaku::firstOrFail();
 
@@ -659,8 +659,8 @@ class CelsiModuleTest extends TestCase
 
     public function test_inventory_report_matches_stock_ledger(): void
     {
-        $warehouse = \App\Models\User::where('email', 'warehouse@sela.test')->firstOrFail();
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $warehouse = \App\Models\User::where('email', 'warehouse@cave.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
         $ingredient = \App\Models\BahanBaku::where('nama', 'Susu segar')->firstOrFail();
 
         $initial = $ingredient->stok_fisik;
@@ -698,7 +698,7 @@ class CelsiModuleTest extends TestCase
         $this->assertEquals($ingredient->fresh()->stok_fisik, $stock['qty']);
         $this->assertNotEmpty($ledger['date']);
 
-        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $customer = \App\Models\User::where('email', 'customer@cave.test')->firstOrFail();
 
         $this->actingAs($customer)
             ->getJson('/data/state')
@@ -710,7 +710,7 @@ class CelsiModuleTest extends TestCase
 
     public function test_category_crud_pagination_and_protection(): void
     {
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
         $this->actingAs($owner);
 
         for ($i = 1; $i <= 9; $i++) {
@@ -784,7 +784,7 @@ class CelsiModuleTest extends TestCase
 
         foreach (['owner', 'warehouse', 'cashier', 'customer'] as $role) {
             $user = \App\Models\User::where(
-                'email', $role.'@sela.test'
+                'email', $role.'@cave.test'
             )->firstOrFail();
 
             $this->actingAs($user);
@@ -822,7 +822,7 @@ class CelsiModuleTest extends TestCase
 
         $account = fn ($role) =>
             \App\Models\User::where(
-                'email', $role.'@sela.test'
+                'email', $role.'@cave.test'
             )->firstOrFail();
 
         $uuid = fn () =>

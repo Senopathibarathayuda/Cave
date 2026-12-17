@@ -15,7 +15,7 @@ Commit aplikasi yang diuji: 23253eb516e345e7f9519ecd74e65be5bec47cef
 
 Branch: feature/celsi
 
-Database pengujian: PostgreSQL sela_test
+Database pengujian: PostgreSQL terisolasi (nama teknis sebelum rebranding; lihat commit yang diuji).
 
 Lingkungan: Docker Desktop, Laravel 12, PostgreSQL 16.
 
@@ -24,7 +24,7 @@ Cakupan:
 - SenoModuleTest: 32 metode.
 - BriliiModuleTest: 22 metode.
 - CelsiModuleTest: 19 metode.
-- SelaFlowTest: 4 metode.
+- Kelas flow test dasar: 4 metode (nama kelas pada commit yang diuji).
 - Total: 77 metode pengujian tersedia pada source.
 
 Hasil eksekusi aktual:
@@ -53,7 +53,7 @@ tetap diperlukan.
 Pengujian awal: 68 passed, 9 failed, 1334 assertions.
 
 Perbaikan menggunakan CACHE_STORE=array khusus testing.
-Database pengujian tetap PostgreSQL sela_test.
+Database pengujian tetap PostgreSQL terisolasi dengan nama teknis pada saat pengujian.
 Rate limit aplikasi operasional tetap aktif.
 
 Hasil pengujian ulang:
@@ -61,3 +61,32 @@ Hasil pengujian ulang:
 - 1441 assertions.
 - 0 failed.
 - Durasi 3.37 detik.
+
+## Regression testing final Cave
+
+Tanggal: 17 Desember 2026
+Branch: fix/cave-branding
+Baseline: c8d41ac
+
+Lingkungan: Docker, Laravel 12, PostgreSQL 16.
+
+Konfigurasi:
+- Database operasional: cave.
+- Database pengujian: cave_test.
+- Cache pengujian: array.
+
+Hasil pengujian aktual:
+- SenoModuleTest: 33 passed.
+- BriliiModuleTest: 22 passed.
+- CelsiModuleTest: 19 passed.
+- CaveFlowTest: 4 passed.
+
+Tests: 78 passed (1464 assertions)
+Failed: 0
+Duration: 10.09s
+
+Seluruh skenario pengujian otomatis lulus
+setelah refactoring penamaan project Cave.
+
+Pengujian manual dan keamanan produksi
+diperiksa secara terpisah.

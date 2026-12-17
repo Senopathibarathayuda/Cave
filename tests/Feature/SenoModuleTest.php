@@ -15,15 +15,15 @@ class SenoModuleTest extends TestCase
     protected function beforeRefreshingDatabase()
     {
         if (config('database.default') !== 'pgsql' ||
-            config('database.connections.pgsql.database') !== 'sela_test') {
-            throw new \RuntimeException('Gunakan database sela_test.');
+            config('database.connections.pgsql.database') !== 'cave_test') {
+            throw new \RuntimeException('Gunakan database cave_test.');
         }
     }
 
     public function test_user_role_relationship(): void
     {
         foreach (['owner', 'cashier', 'warehouse', 'customer'] as $role) {
-            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+            $user = User::where('email', $role.'@cave.test')->firstOrFail();
 
             $this->assertEquals($role, $user->role->nama);
             $this->assertTrue($user->role->daftarUser->contains($user));
@@ -32,7 +32,7 @@ class SenoModuleTest extends TestCase
 
     public function test_password_is_hidden(): void
     {
-        $user = User::where('email', 'owner@sela.test')->firstOrFail();
+        $user = User::where('email', 'owner@cave.test')->firstOrFail();
 
         $this->assertArrayNotHasKey('password', $user->toArray());
         $this->assertArrayNotHasKey('remember_token', $user->toArray());
@@ -40,7 +40,7 @@ class SenoModuleTest extends TestCase
 
     public function test_inactive_user_cannot_access_master_data(): void
     {
-        $user = User::where('email', 'owner@sela.test')->firstOrFail();
+        $user = User::where('email', 'owner@cave.test')->firstOrFail();
         $user->update(['is_active' => false]);
 
         $this->actingAs($user)
@@ -59,12 +59,12 @@ class SenoModuleTest extends TestCase
         $this->assertDatabaseCount('users', 4);
 
         foreach (['owner', 'cashier', 'warehouse', 'customer'] as $role) {
-            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+            $user = User::where('email', $role.'@cave.test')->firstOrFail();
 
             $this->assertTrue($user->is_active);
             $this->assertEquals($role, $user->role->nama);
             $this->assertTrue(
-                \Illuminate\Support\Facades\Hash::check('Sela12345!', $user->password)
+                \Illuminate\Support\Facades\Hash::check('Cave12345!', $user->password)
             );
         }
     }
@@ -72,8 +72,8 @@ class SenoModuleTest extends TestCase
     public function test_login_and_logout(): void
     {
         $this->postJson('/data/login', [
-            'email' => 'owner@sela.test',
-            'password' => 'Sela12345!'
+            'email' => 'owner@cave.test',
+            'password' => 'Cave12345!'
         ])->assertOk()
           ->assertJsonPath('redirect', '/cafe/owner/dashboard');
 
@@ -86,12 +86,12 @@ class SenoModuleTest extends TestCase
     {
         $this->postJson('/data/login', [
             'email' => 'invalid-email',
-            'password' => 'Sela12345!'
+            'password' => 'Cave12345!'
         ])->assertUnprocessable()
           ->assertJsonValidationErrors('email');
 
         $this->postJson('/data/login', [
-            'email' => 'owner@sela.test',
+            'email' => 'owner@cave.test',
             'password' => 'wrongpassword'
         ])->assertUnprocessable();
 
@@ -100,18 +100,18 @@ class SenoModuleTest extends TestCase
 
     public function test_registration_assigns_customer_role(): void
     {
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
 
         $this->postJson('/data/register', [
             'name' => 'Customer Test',
-            'email' => 'newcustomer@sela.test',
+            'email' => 'newcustomer@cave.test',
             'password' => 'Test12345!',
             'confirm' => 'Test12345!',
             'role_id' => $owner->role_id
         ])->assertOk()
           ->assertJsonPath('redirect', '/cafe/customer/home');
 
-        $user = User::where('email', 'newcustomer@sela.test')->firstOrFail();
+        $user = User::where('email', 'newcustomer@cave.test')->firstOrFail();
 
         $this->assertEquals('customer', $user->role->nama);
         $this->assertAuthenticatedAs($user);
@@ -132,7 +132,7 @@ class SenoModuleTest extends TestCase
         }
 
         foreach ($pages as $role => $page) {
-            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+            $user = User::where('email', $role.'@cave.test')->firstOrFail();
             $this->actingAs($user);
 
             foreach ($pages as $target => $targetPage) {
@@ -158,7 +158,7 @@ class SenoModuleTest extends TestCase
         }
 
         foreach (['owner', 'warehouse', 'cashier', 'customer'] as $role) {
-            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+            $user = User::where('email', $role.'@cave.test')->firstOrFail();
             $this->actingAs($user);
 
             foreach ($endpoints as $url => $allowed) {
@@ -170,37 +170,37 @@ class SenoModuleTest extends TestCase
 
     public function test_profile_updates_own_account(): void
     {
-        $user = User::where('email', 'customer@sela.test')->firstOrFail();
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $user = User::where('email', 'customer@cave.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
 
         $this->actingAs($user)->postJson('/data/profile', [
             'name' => 'Customer Updated',
-            'email' => 'updated@sela.test',
+            'email' => 'updated@cave.test',
             'role_id' => $owner->role_id
         ])->assertOk();
 
         $this->assertEquals('Customer Updated', $user->fresh()->name);
-        $this->assertEquals('updated@sela.test', $user->fresh()->email);
+        $this->assertEquals('updated@cave.test', $user->fresh()->email);
         $this->assertEquals('customer', $user->fresh()->role->nama);
         $this->assertEquals($owner->name, $owner->fresh()->name);
     }
 
     public function test_duplicate_profile_email_is_rejected(): void
     {
-        $user = User::where('email', 'customer@sela.test')->firstOrFail();
+        $user = User::where('email', 'customer@cave.test')->firstOrFail();
 
         $this->actingAs($user)->postJson('/data/profile', [
             'name' => $user->name,
-            'email' => 'owner@sela.test'
+            'email' => 'owner@cave.test'
         ])->assertUnprocessable()
           ->assertJsonValidationErrors('email');
 
-        $this->assertEquals('customer@sela.test', $user->fresh()->email);
+        $this->assertEquals('customer@cave.test', $user->fresh()->email);
     }
 
     public function test_password_change_requires_current_password(): void
     {
-        $user = User::where('email', 'customer@sela.test')->firstOrFail();
+        $user = User::where('email', 'customer@cave.test')->firstOrFail();
         $this->actingAs($user);
 
         $this->postJson('/data/password', [
@@ -213,7 +213,7 @@ class SenoModuleTest extends TestCase
         $this->assertEquals($user->password, $user->fresh()->password);
 
         $this->postJson('/data/password', [
-            'current' => 'Sela12345!',
+            'current' => 'Cave12345!',
             'password' => 'NewPassword123!',
             'confirm' => 'NewPassword123!'
         ])->assertOk();
@@ -227,11 +227,11 @@ class SenoModuleTest extends TestCase
 
     public function test_owner_can_manage_staff_accounts(): void
     {
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
 
         $data = [
             'name' => 'Staff Test',
-            'email' => 'stafftest@sela.test',
+            'email' => 'stafftest@cave.test',
             'role' => 'cashier',
             'active' => '1',
             'password' => 'Staff12345!'
@@ -268,14 +268,14 @@ class SenoModuleTest extends TestCase
     {
         $data = [
             'name' => 'Unauthorized Staff',
-            'email' => 'unauthorized@sela.test',
+            'email' => 'unauthorized@cave.test',
             'role' => 'cashier',
             'active' => '1',
             'password' => 'Staff12345!'
         ];
 
         foreach (['customer', 'cashier', 'warehouse'] as $role) {
-            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+            $user = User::where('email', $role.'@cave.test')->firstOrFail();
 
             $this->actingAs($user)
                 ->postJson('/data/action/staff', $data)
@@ -286,7 +286,7 @@ class SenoModuleTest extends TestCase
             'email' => $data['email']
         ]);
 
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
         $data['id'] = $owner->id;
         $data['email'] = $owner->email;
 
@@ -328,7 +328,7 @@ class SenoModuleTest extends TestCase
     {
         $ingredient = \App\Models\BahanBaku::firstOrFail();
 
-        $this->assertEquals('sela_test',
+        $this->assertEquals('cave_test',
             \Illuminate\Support\Facades\DB::selectOne(
                 'SELECT current_database() AS dbname'
             )->dbname
@@ -346,7 +346,7 @@ class SenoModuleTest extends TestCase
 
     public function test_ingredient_crud(): void
     {
-        $user = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $user = User::where('email', 'warehouse@cave.test')->firstOrFail();
         $this->actingAs($user);
 
         $id = $this->postJson('/data/ingredient', [
@@ -385,7 +385,7 @@ class SenoModuleTest extends TestCase
 
     public function test_ingredient_validation(): void
     {
-        $user = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $user = User::where('email', 'warehouse@cave.test')->firstOrFail();
         $this->actingAs($user);
 
         foreach ([
@@ -406,7 +406,7 @@ class SenoModuleTest extends TestCase
 
     public function test_ingredient_with_stock_cannot_be_deleted(): void
     {
-        $user = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $user = User::where('email', 'warehouse@cave.test')->firstOrFail();
         $ingredient = \App\Models\BahanBaku::where(
             'nama', 'Biji kopi'
         )->firstOrFail();
@@ -424,7 +424,7 @@ class SenoModuleTest extends TestCase
 
     public function test_ingredient_search_is_case_insensitive(): void
     {
-        $user = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $user = User::where('email', 'warehouse@cave.test')->firstOrFail();
         $this->actingAs($user);
 
         foreach (['biji kopi', 'BIJI KOPI', 'BiJi KoPi'] as $query) {
@@ -442,7 +442,7 @@ class SenoModuleTest extends TestCase
 
     public function test_ingredient_search_pagination(): void
     {
-        $user = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $user = User::where('email', 'warehouse@cave.test')->firstOrFail();
         $this->actingAs($user);
 
         $ids = [];
@@ -480,7 +480,7 @@ class SenoModuleTest extends TestCase
             ->assertUnauthorized();
 
         foreach (['customer', 'cashier', 'owner'] as $role) {
-            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+            $user = User::where('email', $role.'@cave.test')->firstOrFail();
 
             $this->actingAs($user)
                 ->getJson('/data/ingredient?q=kopi')
@@ -492,7 +492,7 @@ class SenoModuleTest extends TestCase
     {
         $vendor = \App\Models\Vendor::firstOrFail();
         $ingredient = \App\Models\BahanBaku::firstOrFail();
-        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $warehouse = User::where('email', 'warehouse@cave.test')->firstOrFail();
 
         $po = \App\Models\Pengadaan::create([
             'vendor_id' => $vendor->id,
@@ -525,7 +525,7 @@ class SenoModuleTest extends TestCase
     {
         $vendor = \App\Models\Vendor::firstOrFail();
         $ingredient = \App\Models\BahanBaku::firstOrFail();
-        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $warehouse = User::where('email', 'warehouse@cave.test')->firstOrFail();
 
         $po = \App\Models\Pengadaan::create([
             'vendor_id' => $vendor->id,
@@ -567,7 +567,7 @@ class SenoModuleTest extends TestCase
 
     public function test_procurement_submission(): void
     {
-        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $warehouse = User::where('email', 'warehouse@cave.test')->firstOrFail();
         $vendor = \App\Models\Vendor::firstOrFail();
         $ingredients = \App\Models\BahanBaku::orderBy('id')->take(2)->get();
 
@@ -610,7 +610,7 @@ class SenoModuleTest extends TestCase
 
     public function test_invalid_procurement_rolls_back(): void
     {
-        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $warehouse = User::where('email', 'warehouse@cave.test')->firstOrFail();
         $vendor = \App\Models\Vendor::firstOrFail();
         $ingredients = \App\Models\BahanBaku::orderBy('id')->take(2)->get();
 
@@ -653,8 +653,8 @@ class SenoModuleTest extends TestCase
 
     public function test_procurement_approval_workflow(): void
     {
-        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $warehouse = User::where('email', 'warehouse@cave.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
         $vendor = \App\Models\Vendor::firstOrFail();
         $ingredient = \App\Models\BahanBaku::firstOrFail();
 
@@ -706,8 +706,8 @@ class SenoModuleTest extends TestCase
 
     public function test_procurement_rejection_requires_reason(): void
     {
-        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $warehouse = User::where('email', 'warehouse@cave.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
         $vendor = \App\Models\Vendor::firstOrFail();
         $ingredient = \App\Models\BahanBaku::firstOrFail();
 
@@ -753,8 +753,8 @@ class SenoModuleTest extends TestCase
 
     public function test_partial_procurement_can_be_closed(): void
     {
-        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $warehouse = User::where('email', 'warehouse@cave.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
         $vendor = \App\Models\Vendor::firstOrFail();
         $ingredient = \App\Models\BahanBaku::firstOrFail();
 
@@ -807,7 +807,7 @@ class SenoModuleTest extends TestCase
 
     private function s15ReceiptFixture(): array
     {
-        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $warehouse = User::where('email', 'warehouse@cave.test')->firstOrFail();
         $vendor = \App\Models\Vendor::firstOrFail();
         $ingredient = \App\Models\BahanBaku::firstOrFail();
 
@@ -1053,8 +1053,8 @@ class SenoModuleTest extends TestCase
 
     public function test_s16_receipt_stock_and_idempotency(): void
     {
-        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $warehouse = User::where('email', 'warehouse@cave.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
         $vendor = \App\Models\Vendor::firstOrFail();
         $bahan = \App\Models\BahanBaku::firstOrFail();
 
@@ -1233,8 +1233,8 @@ class SenoModuleTest extends TestCase
 
     public function test_s18_vendor_procurement_and_receipt_integrity(): void
     {
-        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $warehouse = User::where('email', 'warehouse@cave.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
         $ingredient = \App\Models\BahanBaku::firstOrFail();
         $initial = $ingredient->fresh();
 
