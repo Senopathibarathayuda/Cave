@@ -8,10 +8,10 @@ Akun berikut adalah akun dummy untuk demo lokal, bukan kredensial produksi.
 
 | Role | Email | Password lokal |
 |---|---|---|
-| Owner / Super Admin | owner@sela.test | Sela12345! |
-| Kasir | cashier@sela.test | Sela12345! |
-| Gudang | warehouse@sela.test | Sela12345! |
-| Customer | customer@sela.test | Sela12345! |
+| Owner / Super Admin | owner@cave.test | Cave12345! |
+| Kasir | cashier@cave.test | Cave12345! |
+| Gudang | warehouse@cave.test | Cave12345! |
+| Customer | customer@cave.test | Cave12345! |
 
 Guest tidak memerlukan akun. Registrasi publik selalu menjadi customer. Akun di atas hanya untuk development; ubah password sebelum penggunaan nyata. Jangan publikasikan konfigurasi lokal.
 
@@ -114,19 +114,19 @@ Pengujian regresi dijalankan melalui launcher anggota
 dengan pilihan TEST.
 
 Launcher memeriksa konfigurasi Laravel, memastikan
-database PostgreSQL sela_test tersedia, dan menjalankan
+database PostgreSQL cave_test tersedia, dan menjalankan
 empat kelas feature test.
 
-- SelaFlowTest
+- CaveFlowTest
 - SenoModuleTest
 - BriliiModuleTest
 - CelsiModuleTest
 
-Gunakan APP_ENV=testing, DB_DATABASE=sela_test,
+Gunakan APP_ENV=testing, DB_DATABASE=cave_test, CACHE_STORE=array,
 dan APP_CONFIG_CACHE yang terpisah dari aplikasi.
 
 Jangan menjalankan RefreshDatabase pada database
-operasional sela.
+operasional cave.
 
 Hasil pengujian aktual tersedia di docs/QA_INTEGRASI.md.
 
@@ -161,3 +161,22 @@ Lihat [sumber foto](docs/PHOTO_SOURCES.md), [audit desain](docs/AUDIT_UNSLOP.md)
   mempertanggungjawabkan perubahan masing-masing.
 - Penggunaan alat bantu tidak menggantikan kontribusi
   anggota maupun penilaian dosen.
+
+## Penamaan final Cave
+
+- Database operasional: cave.
+- Database testing: cave_test.
+- PostgreSQL menggunakan user cave.
+- Docker menggunakan volume cave_pg.
+- Akun demo menggunakan domain cave.test.
+- Pengujian integrasi dasar: CaveFlowTest.
+
+Instalasi lama wajib mencadangkan database dan
+memindahkan data ke database baru sebelum menjalankan
+konfigurasi Docker hasil rebranding.
+
+Riwayat migration harus disesuaikan pada salinan
+database agar tabel tidak dibuat ulang.
+
+Volume lama tidak boleh dihapus sebelum migrasi
+dan pengujian data berhasil diverifikasi.

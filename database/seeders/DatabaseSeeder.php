@@ -14,7 +14,7 @@ class DatabaseSeeder extends Seeder
             $accounts=[];
             foreach(['owner'=>'Owner Cave','warehouse'=>'Petugas Gudang','cashier'=>'Kasir Cave','customer'=>'Pelanggan Cave'] as $role=>$name){
                 $rid=$svc->insert('roles',['nama'=>$role]);
-                $accounts[$role]=$svc->insert('users',['role_id'=>$rid,'name'=>$name,'email'=>$role.'@sela.test','password'=>Hash::make('Sela12345!'),'is_active'=>true]);
+                $accounts[$role]=$svc->insert('users',['role_id'=>$rid,'name'=>$name,'email'=>$role.'@cave.test','password'=>Hash::make('Cave12345!'),'is_active'=>true]);
             }
             $units=[];foreach(['g','ml','pcs'] as $u)$units[$u]=$svc->insert('satuan',['nama'=>$u]);
             $cats=[];foreach(['Coffee','Non-coffee','Bakery'] as $c)$cats[$c]=$svc->insert('kategori_menu',['nama'=>$c]);

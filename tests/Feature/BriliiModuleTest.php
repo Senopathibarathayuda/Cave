@@ -15,8 +15,8 @@ class BriliiModuleTest extends TestCase
     protected function beforeRefreshingDatabase()
     {
         if (config('database.default') !== 'pgsql' ||
-            config('database.connections.pgsql.database') !== 'sela_test') {
-            throw new \RuntimeException('Gunakan database sela_test.');
+            config('database.connections.pgsql.database') !== 'cave_test') {
+            throw new \RuntimeException('Gunakan database cave_test.');
         }
     }
 
@@ -35,7 +35,7 @@ class BriliiModuleTest extends TestCase
     public function test_layout_across_roles(): void
     {
         foreach (['owner', 'cashier', 'warehouse', 'customer'] as $role) {
-            $user = User::where('email', $role.'@sela.test')->firstOrFail();
+            $user = User::where('email', $role.'@cave.test')->firstOrFail();
             $page = $role === 'customer' ? 'home' : 'dashboard';
 
             $this->actingAs($user)
@@ -87,7 +87,7 @@ class BriliiModuleTest extends TestCase
 
     public function test_menu_crud_and_search(): void
     {
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
         $bahan = \App\Models\BahanBaku::where('nama', 'Biji kopi')->firstOrFail();
 
         $this->actingAs($owner);
@@ -138,7 +138,7 @@ class BriliiModuleTest extends TestCase
 
     public function test_menu_validation_preserves_existing_recipe(): void
     {
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
         $bahan = \App\Models\BahanBaku::where('nama', 'Biji kopi')->firstOrFail();
 
@@ -172,8 +172,8 @@ class BriliiModuleTest extends TestCase
     public function test_ordered_menu_cannot_be_deleted(): void
     {
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
-        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
-        $owner = \App\Models\User::where('email', 'owner@sela.test')->firstOrFail();
+        $customer = \App\Models\User::where('email', 'customer@cave.test')->firstOrFail();
+        $owner = \App\Models\User::where('email', 'owner@cave.test')->firstOrFail();
 
         $this->actingAs($customer)
             ->postJson('/data/action/checkout', [
@@ -193,7 +193,7 @@ class BriliiModuleTest extends TestCase
 
     public function test_checkout_rejects_invalid_cart(): void
     {
-        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $customer = \App\Models\User::where('email', 'customer@cave.test')->firstOrFail();
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
 
         $this->actingAs($customer);
@@ -224,7 +224,7 @@ class BriliiModuleTest extends TestCase
 
     public function test_insufficient_combined_stock_rolls_back_checkout(): void
     {
-        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $customer = \App\Models\User::where('email', 'customer@cave.test')->firstOrFail();
         $latte = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
         $matcha = \App\Models\Menu::where('nama', 'Matcha Cloud')->firstOrFail();
 
@@ -251,7 +251,7 @@ class BriliiModuleTest extends TestCase
 
     public function test_checkout_reservation_and_expiration(): void
     {
-        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $customer = \App\Models\User::where('email', 'customer@cave.test')->firstOrFail();
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
         $milk = \App\Models\BahanBaku::where('nama', 'Susu segar')->firstOrFail();
 
@@ -303,8 +303,8 @@ class BriliiModuleTest extends TestCase
 
     public function test_pos_cash_payment(): void
     {
-        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
-        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
+        $cashier = \App\Models\User::where('email', 'cashier@cave.test')->firstOrFail();
+        $customer = \App\Models\User::where('email', 'customer@cave.test')->firstOrFail();
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
 
         $this->actingAs($cashier);
@@ -359,7 +359,7 @@ class BriliiModuleTest extends TestCase
 
     public function test_pos_qris_extra_payment_reference(): void
     {
-        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
+        $cashier = \App\Models\User::where('email', 'cashier@cave.test')->firstOrFail();
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
 
         $this->actingAs($cashier);
@@ -420,8 +420,8 @@ class BriliiModuleTest extends TestCase
 
     public function test_production_uses_recipe_snapshot(): void
     {
-        $customer = \App\Models\User::where('email', 'customer@sela.test')->firstOrFail();
-        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
+        $customer = \App\Models\User::where('email', 'customer@cave.test')->firstOrFail();
+        $cashier = \App\Models\User::where('email', 'cashier@cave.test')->firstOrFail();
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
 
         $id = $this->actingAs($customer)->postJson('/data/action/checkout', [
@@ -508,7 +508,7 @@ class BriliiModuleTest extends TestCase
 
     public function test_production_rolls_back_when_reservation_is_missing(): void
     {
-        $cashier = \App\Models\User::where('email', 'cashier@sela.test')->firstOrFail();
+        $cashier = \App\Models\User::where('email', 'cashier@cave.test')->firstOrFail();
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
 
         $id = $this->actingAs($cashier)->postJson('/data/action/checkout', [
@@ -572,13 +572,13 @@ class BriliiModuleTest extends TestCase
 
     public function test_b12_customer_tracking_and_direct_cancellation(): void
     {
-        $customer = User::where('email', 'customer@sela.test')
+        $customer = User::where('email', 'customer@cave.test')
             ->firstOrFail();
 
         $other = User::create([
             'role_id' => $customer->role_id,
             'name' => 'Customer B12',
-            'email' => 'other-b12@sela.test',
+            'email' => 'other-b12@cave.test',
             'password' => \Illuminate\Support\Facades\Hash::make(
                 (string) \Illuminate\Support\Str::uuid()
             ),
@@ -661,13 +661,13 @@ class BriliiModuleTest extends TestCase
 
     public function test_b12_paid_cancellation_owner_rejects_then_approves(): void
     {
-        $customer = User::where('email', 'customer@sela.test')
+        $customer = User::where('email', 'customer@cave.test')
             ->firstOrFail();
 
-        $cashier = User::where('email', 'cashier@sela.test')
+        $cashier = User::where('email', 'cashier@cave.test')
             ->firstOrFail();
 
-        $owner = User::where('email', 'owner@sela.test')
+        $owner = User::where('email', 'owner@cave.test')
             ->firstOrFail();
 
         $before = $this->b12Stock();
@@ -785,10 +785,10 @@ class BriliiModuleTest extends TestCase
 
     private function b13ReceiptFixture(): array
     {
-        $warehouse = User::where('email', 'warehouse@sela.test')
+        $warehouse = User::where('email', 'warehouse@cave.test')
             ->firstOrFail();
 
-        $owner = User::where('email', 'owner@sela.test')
+        $owner = User::where('email', 'owner@cave.test')
             ->firstOrFail();
 
         $ingredient = \App\Models\BahanBaku::where(
@@ -1175,7 +1175,7 @@ class BriliiModuleTest extends TestCase
         return User::create([
             'role_id' => $customer->role_id,
             'name' => 'Customer B14',
-            'email' => 'other-b14@sela.test',
+            'email' => 'other-b14@cave.test',
             'password' => \Illuminate\Support\Facades\Hash::make(
                 (string) \Illuminate\Support\Str::uuid()
             ),
@@ -1185,9 +1185,9 @@ class BriliiModuleTest extends TestCase
 
     public function test_b14_review_validation_and_update(): void
     {
-        $customer = User::where('email', 'customer@sela.test')->firstOrFail();
-        $cashier = User::where('email', 'cashier@sela.test')->firstOrFail();
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $customer = User::where('email', 'customer@cave.test')->firstOrFail();
+        $cashier = User::where('email', 'cashier@cave.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
         $other = $this->b14OtherCustomer($customer);
 
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
@@ -1255,9 +1255,9 @@ class BriliiModuleTest extends TestCase
 
     public function test_b14_moderation_and_public_rating_data(): void
     {
-        $customer = User::where('email', 'customer@sela.test')->firstOrFail();
-        $cashier = User::where('email', 'cashier@sela.test')->firstOrFail();
-        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $customer = User::where('email', 'customer@cave.test')->firstOrFail();
+        $cashier = User::where('email', 'cashier@cave.test')->firstOrFail();
+        $owner = User::where('email', 'owner@cave.test')->firstOrFail();
         $other = $this->b14OtherCustomer($customer);
         $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
 
@@ -1381,7 +1381,7 @@ class BriliiModuleTest extends TestCase
         foreach ($pages as $role => $list) {
             if ($role !== 'guest') {
                 $this->actingAs(
-                    User::where('email', $role.'@sela.test')->firstOrFail()
+                    User::where('email', $role.'@cave.test')->firstOrFail()
                 );
             }
 
@@ -1413,7 +1413,7 @@ class BriliiModuleTest extends TestCase
         $db = \Illuminate\Support\Facades\DB::class;
 
         $account = fn ($role) =>
-            User::where('email', $role.'@sela.test')->firstOrFail();
+            User::where('email', $role.'@cave.test')->firstOrFail();
 
         $uuid = fn () =>
             (string) \Illuminate\Support\Str::uuid();

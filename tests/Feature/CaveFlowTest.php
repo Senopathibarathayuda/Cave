@@ -5,17 +5,17 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\Models\User;
-class SelaFlowTest extends TestCase
+class CaveFlowTest extends TestCase
 {
     use RefreshDatabase;
     protected $seed = true;
     protected function beforeRefreshingDatabase()
     {
-        if (config('database.default') !== 'pgsql' || config('database.connections.pgsql.database') !== 'sela_test' || !app()->environment('testing') || config('database.connections.pgsql.host') !== 'db' || \Illuminate\Support\Facades\DB::selectOne('SELECT current_database() AS dbname')->dbname !== 'sela_test') {
-            throw new \RuntimeException('Tes hanya boleh menggunakan PostgreSQL sela_test.');
+        if (config('database.default') !== 'pgsql' || config('database.connections.pgsql.database') !== 'cave_test' || !app()->environment('testing') || config('database.connections.pgsql.host') !== 'db' || \Illuminate\Support\Facades\DB::selectOne('SELECT current_database() AS dbname')->dbname !== 'cave_test') {
+            throw new \RuntimeException('Tes hanya boleh menggunakan PostgreSQL cave_test.');
         }
     }
-    private function account($role){return User::where('email',$role.'@sela.test')->firstOrFail();}
+    private function account($role){return User::where('email',$role.'@cave.test')->firstOrFail();}
     public function test_guest_cannot_access_owner_or_modify_data(): void
     {
         $this->get('/cafe/owner/dashboard')->assertRedirect('/cafe/guest/login');

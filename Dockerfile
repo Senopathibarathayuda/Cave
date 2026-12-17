@@ -11,7 +11,7 @@ COPY routes/ routes/
 COPY public/ public/
 COPY tests/ tests/
 RUN sed -i '/name="DB_CONNECTION"/d; /name="DB_DATABASE"/d' phpunit.xml
-COPY docker-start.sh /usr/local/bin/sela-start
-RUN chmod +x /usr/local/bin/sela-start && composer dump-autoload --optimize --no-interaction
+COPY docker-start.sh /usr/local/bin/cave-start
+RUN chmod +x /usr/local/bin/cave-start && composer dump-autoload --optimize --no-interaction
 EXPOSE 8000
-CMD ["/usr/local/bin/sela-start"]
+CMD ["/usr/local/bin/cave-start"]

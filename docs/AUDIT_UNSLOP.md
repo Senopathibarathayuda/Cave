@@ -1,6 +1,6 @@
-# Audit desain Sela — V3
+# Audit desain Cave — V3
 
-Metode: Unslop, Damir Sokolovsky (@heydamir), CC BY 4.0; adaptasi edisi ChatGPT browser yang dilampirkan pengguna. Sumber: https://github.com/heydamir/unslop ; lisensi: https://creativecommons.org/licenses/by/4.0/. Audit ini adalah adaptasi untuk Sela, bukan audit resmi penulis Unslop.
+Metode: Unslop, Damir Sokolovsky (@heydamir), CC BY 4.0; adaptasi edisi ChatGPT browser yang dilampirkan pengguna. Sumber: https://github.com/heydamir/unslop ; lisensi: https://creativecommons.org/licenses/by/4.0/. Audit ini adalah adaptasi untuk Cave, bukan audit resmi penulis Unslop.
 
 ## Cakupan dan arah
 - Produk: café storefront untuk Guest/Customer, workspace untuk Kasir/Gudang/Owner.

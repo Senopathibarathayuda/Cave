@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s), root=$('#app'), cfg=document.body.dataset,
 const roles={guest:'Guest',customer:'Customer',cashier:'Kasir',warehouse:'Petugas Gudang',owner:'Owner'}, nav={guest:[['home','Beranda','home'],['menu','Menu','coffee'],['login','Masuk','user'],['register','Daftar','user']],customer:[['home','Beranda','home'],['menu','Menu','coffee'],['cart','Keranjang','cart'],['orders','Pesanan saya','receipt'],['account','Akun','user']],cashier:[['dashboard','Dashboard','grid'],['pos','Kasir (POS)','cart'],['orders','Pesanan','receipt'],['account','Akun','user']],warehouse:[['dashboard','Dashboard','grid'],['inventory','Persediaan','box'],['procurement','Pengadaan','truck'],['account','Akun','user']],owner:[['dashboard','Dashboard','grid'],['menu','Menu & resep','coffee'],['inventory','Persediaan','box'],['procurement','Pengadaan','truck'],['orders','Pesanan','receipt'],['reports','Buku rekap','chart'],['staff','Akun staf','users'],['account','Akun','user']]};
 let role=cfg.role; if(!roles[role])role='guest'; let page=cfg.page;if(!nav[role].some(n=>n[0]===page))page=nav[role][0][0];
 let S, cartData={}, reportData=null, busy=false, qrisOrder=null;
-const cartKey='sela-cart-'+cfg.user+'-'+role;
+const cartKey='cave-cart-'+cfg.user+'-'+role;
 try{cartData=JSON.parse(sessionStorage.getItem(cartKey))||{}}catch{}
 function save(){sessionStorage.setItem(cartKey,JSON.stringify(cartData))}
 async function api(path,method='GET',data){

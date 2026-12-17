@@ -13,7 +13,7 @@ Berdasarkan Tugas Project UAS PWBF, halaman 2–4.
 | Migration dan seeder | database/migrations dan database/seeders |
 | Layout Blade | resources/views/layouts dan halaman extends |
 | Auth, CSRF, RBAC | Laravel Auth, session, header CSRF, RoleMiddleware, pemeriksaan kepemilikan pesanan |
-| Pengujian | Empat kelas feature test dengan PostgreSQL sela_test |
+| Pengujian | Empat kelas feature test dengan PostgreSQL cave_test |
 
 Interpretasi apakah FK master melalui detail transaksi dianggap memenuhi ketentuan setiap transaksi tetap perlu dikonfirmasi dosen. README memuat pembagian tanggung jawab dan contoh kontribusi berdasarkan commit aktual. NIM belum dikonfirmasi.
 
@@ -48,12 +48,12 @@ Interpretasi apakah FK master melalui detail transaksi dianggap memenuhi ketentu
 
 ## Pengujian
 
-- SelaFlowTest: integrasi dasar.
+- CaveFlowTest: integrasi dasar.
 - SenoModuleTest: bahan, autentikasi dan pengadaan.
 - BriliiModuleTest: menu, pemesanan dan retur.
 - CelsiModuleTest: satuan, penyesuaian, refund dan laporan.
 
-Seluruh pengujian menggunakan database sela_test.
+Seluruh pengujian menggunakan database cave_test.
 Hasil integrasi akhir dicatat setelah benar-benar diuji.
 Nama lengkap dan NIM masih membutuhkan konfirmasi anggota.
 
