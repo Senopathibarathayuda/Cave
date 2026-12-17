@@ -32,3 +32,6 @@ th.numeric{text-align:right}.feature-thumb:has(.photo-fallback){display:none}.kp
 .work-content .filters[data-form='range'] > .btn {
   min-height: 44px;
 }
+.sidebar{overflow-y:auto;overscroll-behavior-y:contain}
+.sidebar-bottom{flex-shrink:0}
+@media(max-width:760px){.nav-actions{flex-wrap:wrap;gap:12px}.modal-head h2{min-width:0;overflow-wrap:anywhere}.modal-body{min-width:0}.tabletitle>.row{flex-wrap:wrap}}
