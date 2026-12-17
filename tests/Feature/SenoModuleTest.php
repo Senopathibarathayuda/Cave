@@ -803,4 +803,250 @@ class SenoModuleTest extends TestCase
 
         $this->assertCount(1, $po->fresh()->daftarPenerimaan);
     }
+
+
+    private function s15ReceiptFixture(): array
+    {
+        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $vendor = \App\Models\Vendor::firstOrFail();
+        $ingredient = \App\Models\BahanBaku::firstOrFail();
+
+        $po = \App\Models\Pengadaan::create([
+            'vendor_id' => $vendor->id,
+            'dibuat_oleh' => $warehouse->id,
+            'status' => 'Disetujui',
+        ]);
+
+        $line = $po->daftarDetailPengadaan()->create([
+            'bahan_baku_id' => $ingredient->id,
+            'jumlah' => 1000,
+            'harga' => 20,
+        ]);
+
+        $receipt = $po->daftarPenerimaan()->create([
+            'diterima_oleh' => $warehouse->id,
+            'request_key' => (string) \Illuminate\Support\Str::uuid(),
+        ]);
+
+        $detail = $receipt->daftarDetailPenerimaan()->create([
+            'detail_pengadaan_id' => $line->id,
+            'jumlah' => 600,
+            'harga' => 20,
+        ]);
+
+        return [$warehouse, $po, $line, $receipt, $detail];
+    }
+
+    public function test_s15_receipt_model_relationships(): void
+    {
+        [$warehouse, $po, $line, $receipt, $detail] =
+            $this->s15ReceiptFixture();
+
+        $this->assertTrue($receipt->pengadaan->is($po));
+
+        $this->assertTrue(
+            $receipt->diterima_oleh()->first()->is($warehouse)
+        );
+
+        $this->assertTrue(
+            $po->daftarPenerimaan->contains($receipt)
+        );
+
+        $this->assertTrue(
+            $detail->penerimaan->is($receipt)
+        );
+
+        $this->assertTrue(
+            $detail->detail_pengadaan()->first()->is($line)
+        );
+
+        $this->assertTrue(
+            $line->daftarDetailPenerimaan->contains($detail)
+        );
+
+        $this->assertCount(
+            1,
+            $receipt->daftarDetailPenerimaan
+        );
+
+        $retur = $receipt->daftarRetur()->create([
+            'dibuat_oleh' => $warehouse->id,
+            'status' => 'Diajukan',
+        ]);
+
+        $returLine = $retur->daftarDetailRetur()->create([
+            'detail_penerimaan_id' => $detail->id,
+            'jumlah' => 100,
+            'alasan' => 'Fixture pengujian relasi S15',
+            'nilai_klaim' => 2000,
+        ]);
+
+        $replacement = $po->daftarPenerimaan()->create([
+            'diterima_oleh' => $warehouse->id,
+            'request_key' => (string) \Illuminate\Support\Str::uuid(),
+        ]);
+
+        $replacementLine = $replacement->daftarDetailPenerimaan()->create([
+            'detail_pengadaan_id' => $line->id,
+            'detail_retur_id' => $returLine->id,
+            'jumlah' => 100,
+            'harga' => 20,
+        ]);
+
+        $this->assertTrue(
+            $retur->penerimaan->is($receipt)
+        );
+
+        $this->assertTrue(
+            $receipt->daftarRetur->contains($retur)
+        );
+
+        $this->assertTrue(
+            $returLine->detail_penerimaan()->first()->is($detail)
+        );
+
+        $this->assertTrue(
+            $detail->daftarDetailRetur->contains($returLine)
+        );
+
+        $this->assertNull($detail->returAsal);
+
+        $this->assertTrue(
+            $replacementLine->returAsal->is($returLine)
+        );
+
+        $this->assertCount(
+            2,
+            $po->fresh()->daftarPenerimaan
+        );
+
+        $this->assertCount(
+            2,
+            $line->fresh()->daftarDetailPenerimaan
+        );
+    }
+
+    public function test_s15_receipt_database_constraints(): void
+    {
+        [$warehouse, $po, $line, $receipt, $detail] =
+            $this->s15ReceiptFixture();
+
+        $header = [
+            'pengadaan_id' => $po->id,
+            'diterima_oleh' => $warehouse->id,
+            'request_key' => (string) \Illuminate\Support\Str::uuid(),
+        ];
+
+        $row = [
+            'penerimaan_id' => $receipt->id,
+            'detail_pengadaan_id' => $line->id,
+            'jumlah' => 600,
+            'harga' => 20,
+        ];
+
+        $secondReceipt = $po->daftarPenerimaan()->create([
+            'diterima_oleh' => $warehouse->id,
+            'request_key' => (string) \Illuminate\Support\Str::uuid(),
+        ]);
+
+        $newRow = array_replace($row, [
+            'penerimaan_id' => $secondReceipt->id,
+        ]);
+
+        $cases = [
+            [
+                \App\Models\Penerimaan::class,
+                array_replace($header, [
+                    'pengadaan_id' => \App\Models\Pengadaan::max('id') + 1,
+                ]),
+                '23503'
+            ],
+            [
+                \App\Models\Penerimaan::class,
+                array_replace($header, [
+                    'diterima_oleh' => User::max('id') + 1,
+                ]),
+                '23503'
+            ],
+            [
+                \App\Models\Penerimaan::class,
+                array_replace($header, [
+                    'request_key' => $receipt->request_key,
+                ]),
+                '23505'
+            ],
+            [
+                \App\Models\DetailPenerimaan::class,
+                array_replace($row, [
+                    'penerimaan_id' => \App\Models\Penerimaan::max('id') + 1,
+                ]),
+                '23503'
+            ],
+            [
+                \App\Models\DetailPenerimaan::class,
+                array_replace($row, [
+                    'detail_pengadaan_id' => \App\Models\DetailPengadaan::max('id') + 1,
+                ]),
+                '23503'
+            ],
+            [
+                \App\Models\DetailPenerimaan::class,
+                array_replace($newRow, [
+                    'detail_retur_id' => ((int) \App\Models\DetailRetur::max('id')) + 1,
+                ]),
+                '23503'
+            ],
+            [
+                \App\Models\DetailPenerimaan::class,
+                array_replace($newRow, [
+                    'jumlah' => 0,
+                ]),
+                '23514'
+            ],
+            [
+                \App\Models\DetailPenerimaan::class,
+                array_replace($newRow, [
+                    'harga' => -1,
+                ]),
+                '23514'
+            ],
+            [
+                \App\Models\DetailPenerimaan::class,
+                $row,
+                '23505'
+            ],
+        ];
+
+        foreach ($cases as [$model, $data, $code]) {
+            try {
+                \Illuminate\Support\Facades\DB::transaction(
+                    function () use ($model, $data) {
+                        $model::create($data);
+                    }
+                );
+
+                $this->fail(
+                    'Data penerimaan tidak valid seharusnya ditolak.'
+                );
+
+            } catch (\Illuminate\Database\QueryException $e) {
+                $this->assertEquals($code, $e->errorInfo[0]);
+            }
+        }
+
+        $this->assertCount(
+            2,
+            $po->fresh()->daftarPenerimaan
+        );
+
+        $this->assertCount(
+            1,
+            $receipt->fresh()->daftarDetailPenerimaan
+        );
+
+        $this->assertCount(
+            0,
+            $secondReceipt->fresh()->daftarDetailPenerimaan
+        );
+    }
 }
