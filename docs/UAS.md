@@ -56,3 +56,22 @@ Interpretasi apakah FK master melalui detail transaksi dianggap memenuhi ketentu
 Seluruh pengujian menggunakan database sela_test.
 Hasil integrasi akhir dicatat setelah benar-benar diuji.
 Nama lengkap dan NIM masih membutuhkan konfirmasi anggota.
+
+## Pemeriksaan finalisasi C16
+
+- Instalasi dan akun dummy: README.md.
+- ERD: 24 tabel dan 49 foreign key.
+- Hak akses: matriks lima role pada README.md.
+- Pemetaan M1-M3 dan T1-T5 tersedia.
+- Atribusi foto: docs/PHOTO_SOURCES.md.
+- Atribusi metode desain: docs/AUDIT_UNSLOP.md.
+- Pengungkapan alat bantu: README.md.
+- Hasil tes aktual: docs/QA_INTEGRASI.md.
+- QRIS latihan bukan pembayaran sungguhan.
+
+Nama lengkap dan NIM belum diverifikasi.
+Kesesuaian interpretasi FK master melalui detail
+transaksi perlu dikonfirmasi kepada dosen.
+
+Integrasi akhir S18 dan pengujian branch main
+belum dilakukan pada tahap penyusunan C16.

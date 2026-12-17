@@ -25,14 +25,14 @@ Guest tidak memerlukan akun. Registrasi publik selalu menjadi customer. Akun di 
 - resources/views: layout Blade dan halaman tiap role.
 - public/cafe: frontend Cave dan adapter JSON dengan CSRF header.
 
-## Pembagian tanggung jawab (rencana UAS)
+## Pembagian tanggung jawab UAS
 | Anggota | Tugas utama | Master | Transaksi |
 |---|---|---|---|
 | Seno | Repository, autentikasi, RBAC, seeder akun | M1 Bahan baku; vendor pendukung | T1 Pengadaan, T2 Penerimaan |
 | Brilii | Layout Blade, Guest, dashboard tiap role | M2 Menu; kategori dan resep pendukung | T3 Retur, T4 Pemesanan/produksi |
 | Celsi | Pengujian, Query Builder, README, ERD, Docker | M3 Satuan | T5 Penyesuaian stok |
 
-NIM dan kontribusi aktual dilengkapi anggota sesuai pekerjaan yang benar-benar dilakukan. Repository diawali dengan baseline aplikasi yang sudah ada; perubahan berikutnya dicatat sesuai kontribusi nyata.
+Nama lengkap dan NIM wajib dikonfirmasi anggota. Contoh kontribusi aktual dicatat di bagian Catatan kontribusi. Repository diawali dengan baseline aplikasi yang sudah ada; perubahan berikutnya dicatat sesuai kontribusi nyata.
 
 ERD: [docs/ERD.md](docs/ERD.md). Pemetaan ketentuan: [docs/UAS.md](docs/UAS.md).
 
@@ -90,19 +90,45 @@ Tanda - berarti tidak memiliki akses.
 | Anggota | NIM | Bukti commit |
 |---|---|---|
 | Seno | Belum dikonfirmasi | 44bb103, 2ef0df2 |
-| Brilii | Belum dikonfirmasi | 557e7eb, 2c86780 |
-| Celsi | Belum dikonfirmasi | 0ef4e3a, f78f6ee |
+| Brilii | Belum dikonfirmasi | 557e7eb, 2c86780, cea8d84 |
+| Celsi | Belum dikonfirmasi | 0ef4e3a, f78f6ee, e521973 |
 
 Seno: pengujian penerimaan dan UI pengadaan.
 Brilii: pengujian retur supplier dan ulasan.
 Celsi: pengujian CRUD dan konsistensi transaksi.
 
 Nama lengkap dan NIM harus dilengkapi berdasarkan identitas resmi.
-S17 dan B14 belum digabungkan ke main saat C15 disusun.
+S17, B14, C15 dan B15 telah terintegrasi pada branch Celsi saat C16 disusun. Merge akhir ke main masih menunggu S18.
 Kontribusi dicatat berdasarkan perubahan nyata, bukan seluruh baseline.
 
 ## Uji
-Setelah runtime siap, gunakan `docker compose exec app php artisan route:list`. Buat database tes terpisah dengan `docker compose exec db createdb -U sela sela_test` (sekali saja). Jalankan `docker compose exec -e DB_DATABASE=sela_test -e APP_CONFIG_CACHE=/tmp/cave-test-config.php app php artisan test --filter=SelaFlowTest`. APP_CONFIG_CACHE menghindari cache konfigurasi operasional. Jangan menjalankan RefreshDatabase terhadap database operasional. Tes harus diverifikasi pada lingkungan tim; hasil tidak diklaim lulus sebelum dijalankan.
+
+Gunakan Docker Desktop dari root repository.
+
+- docker compose up -d --build
+- docker compose ps
+- docker compose exec app php artisan route:list
+- docker compose exec app php artisan migrate:status
+
+Pengujian regresi dijalankan melalui launcher anggota
+dengan pilihan TEST.
+
+Launcher memeriksa konfigurasi Laravel, memastikan
+database PostgreSQL sela_test tersedia, dan menjalankan
+empat kelas feature test.
+
+- SelaFlowTest
+- SenoModuleTest
+- BriliiModuleTest
+- CelsiModuleTest
+
+Gunakan APP_ENV=testing, DB_DATABASE=sela_test,
+dan APP_CONFIG_CACHE yang terpisah dari aplikasi.
+
+Jangan menjalankan RefreshDatabase pada database
+operasional sela.
+
+Hasil pengujian aktual tersedia di docs/QA_INTEGRASI.md.
 
 ## Batasan versi integrasi
 Pembayaran manual, satu pelunasan per pesanan, tanpa payment gateway atau split payment. Dana tambahan/terlambat dicatat manual secara terpisah dan dapat direfund tanpa mengakui penjualan. Retur vendor mendukung penerimaan pengganti dengan batas kuantitas retur; utang vendor dan pelunasan klaim tidak dicakup. Produksi satu kesatuan pesanan. Penyesuaian stok per bahan; waste memerlukan persetujuan, stok terkendala ditangani melalui pembatalan. Laporan bukan akuntansi lengkap; rekap pengadaan di frontend berdasarkan tanggal dokumen, bukan buku kas vendor. Foto produk memakai Pexels online; hero tersedia lokal. Reservasi kedaluwarsa saat permintaan state/aksi berikutnya (belum scheduler background). Hak akses diterapkan server-side. Belum audit keamanan produksi atau uji konkurensi riil. Data test tidak mewakili bisnis aktual.
@@ -110,7 +136,28 @@ Pembayaran manual, satu pelunasan per pesanan, tanpa payment gateway atau split 
 ## Sumber dan riwayat
 Lihat [sumber foto](docs/PHOTO_SOURCES.md), [audit desain](docs/AUDIT_UNSLOP.md) dan [catatan integrasi sebelumnya](docs/QA_INTEGRASI.md). Pertahankan atribusi sumber serta pengungkapan penggunaan alat bantu sesuai ketentuan mata kuliah.
 
-## Docker verification
+## Docker verification - catatan baseline
 - Migration successful.
 - 39 routes registered.
 - Automated tests: 4 passed, 39 assertions.
+
+## QRIS dan lingkungan demo
+
+- QRIS latihan bukan kode pembayaran sungguhan.
+- Jangan melakukan transfer pada mode latihan.
+- Konfirmasi latihan dilakukan oleh Kasir.
+- Pembayaran tidak diverifikasi melalui payment gateway.
+- Mode merchant memerlukan konfigurasi resmi dan
+  verifikasi dana secara manual.
+- Akun dummy hanya digunakan untuk lingkungan lokal.
+
+## Atribusi dan penggunaan alat bantu
+
+- Foto referensi: Pexels, lihat docs/PHOTO_SOURCES.md.
+- Metode audit desain: Unslop, lihat docs/AUDIT_UNSLOP.md.
+- ChatGPT digunakan untuk analisis source, penyusunan
+  patch, pengujian dan bantuan dokumentasi.
+- Anggota wajib memahami, mereview, menjalankan dan
+  mempertanggungjawabkan perubahan masing-masing.
+- Penggunaan alat bantu tidak menggantikan kontribusi
+  anggota maupun penilaian dosen.
