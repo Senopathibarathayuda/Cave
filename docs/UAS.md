@@ -64,7 +64,6 @@ Nama lengkap dan NIM masih membutuhkan konfirmasi anggota.
 - Hak akses: matriks lima role pada README.md.
 - Pemetaan M1-M3 dan T1-T5 tersedia.
 - Atribusi foto: docs/PHOTO_SOURCES.md.
-- Atribusi metode desain: docs/AUDIT_UNSLOP.md.
 - Pengungkapan alat bantu: README.md.
 - Hasil tes aktual: docs/QA_INTEGRASI.md.
 - QRIS latihan bukan pembayaran sungguhan.
