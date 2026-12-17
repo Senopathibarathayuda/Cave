@@ -1229,4 +1229,148 @@ class SenoModuleTest extends TestCase
 
         $this->assertSame($complete, $snapshot());
     }
+
+
+    public function test_s18_vendor_procurement_and_receipt_integrity(): void
+    {
+        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $ingredient = \App\Models\BahanBaku::firstOrFail();
+        $initial = $ingredient->fresh();
+
+        $data = [
+            'name' => 'Vendor Integrasi S18',
+            'contact' => 'Kontak Demo',
+            'phone' => '0800000000',
+        ];
+
+        // Hak akses vendor.
+        $this->actingAs($owner)->postJson('/data/vendor', $data)
+            ->assertForbidden();
+
+        $this->actingAs($warehouse);
+
+        $id = $this->postJson('/data/vendor', $data)
+            ->assertOk()->json('id');
+
+        // Nama vendor tidak boleh duplikat.
+        $this->postJson('/data/vendor', array_replace($data, [
+            'name' => strtolower($data['name']),
+        ]))->assertUnprocessable();
+
+        // Validasi kontak dan nomor telepon.
+        foreach ([
+            ['contact' => str_repeat('A', 101)],
+            ['phone' => str_repeat('1', 31)],
+        ] as $invalid) {
+            $this->putJson('/data/vendor/'.$id, array_replace($data, $invalid))
+                ->assertUnprocessable();
+        }
+
+        $this->assertDatabaseHas('vendor', [
+            'id' => $id,
+            'nama' => $data['name'],
+            'kontak' => $data['contact'],
+            'telepon' => $data['phone'],
+        ]);
+
+        // Integrasi vendor dengan pengadaan.
+        $this->postJson('/data/action/purchase', [
+            'vendor' => $id,
+            'q'.$ingredient->id => 10,
+            'c'.$ingredient->id => 20,
+        ])->assertOk();
+
+        $vendor = \App\Models\Vendor::findOrFail($id);
+        $po = $vendor->daftarPengadaan()->firstOrFail();
+
+        $this->putJson('/data/vendor/'.$id, array_replace($data, [
+            'name' => 'Vendor Integrasi S18 Baru',
+        ]))->assertOk();
+
+        // Vendor yang telah digunakan tidak boleh dihapus.
+        $this->deleteJson('/data/vendor/'.$id)
+            ->assertUnprocessable();
+
+        $this->assertDatabaseHas('vendor', [
+            'id' => $id,
+            'nama' => 'Vendor Integrasi S18 Baru',
+        ]);
+
+        $this->assertDatabaseHas('pengadaan', [
+            'id' => $po->id,
+            'vendor_id' => $id,
+            'status' => 'Diajukan',
+        ]);
+
+        // Gudang tidak boleh menyetujui pengadaan.
+        $this->postJson('/data/action/poapprove', [
+            'id' => $po->id,
+        ])->assertForbidden();
+
+        $this->actingAs($owner)->postJson('/data/action/poapprove', [
+            'id' => $po->id,
+        ])->assertOk();
+
+        $receipt = [
+            'id' => $po->id,
+            'q'.$ingredient->id => 10,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+        ];
+
+        // Owner tidak boleh membukukan penerimaan.
+        $this->postJson('/data/action/receive', $receipt)
+            ->assertForbidden();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/receive', $receipt)
+            ->assertOk();
+
+        // Pengulangan request tidak menambah stok dua kali.
+        $this->postJson('/data/action/receive', $receipt)
+            ->assertOk();
+
+        $this->assertEquals(
+            'Selesai',
+            $po->fresh()->status
+        );
+
+        $this->assertEquals(
+            $initial->stok_fisik + 10,
+            $ingredient->fresh()->stok_fisik
+        );
+
+        $this->assertEquals(
+            $initial->nilai_persediaan + 200,
+            $ingredient->fresh()->nilai_persediaan
+        );
+
+        $this->assertCount(
+            1,
+            $po->fresh()->daftarPenerimaan
+        );
+
+        $line = $po->daftarDetailPengadaan()
+            ->firstOrFail()
+            ->daftarDetailPenerimaan()
+            ->firstOrFail();
+
+        $this->assertDatabaseHas('kartu_stok', [
+            'detail_penerimaan_id' => $line->id,
+            'bahan_baku_id' => $ingredient->id,
+            'jenis' => 'Penerimaan',
+            'perubahan' => 10,
+            'perubahan_nilai' => 200,
+        ]);
+
+        // Riwayat vendor harus tetap tersedia.
+        $this->deleteJson('/data/vendor/'.$id)
+            ->assertUnprocessable();
+
+        $this->assertDatabaseHas('pengadaan', [
+            'id' => $po->id,
+            'vendor_id' => $id,
+            'status' => 'Selesai',
+        ]);
+    }
 }
