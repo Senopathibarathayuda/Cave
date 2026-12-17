@@ -1150,4 +1150,219 @@ class BriliiModuleTest extends TestCase
             'detail_retur_id' => $line->id,
         ]);
     }
+
+
+    private function b14CompleteOrder(int $id, User $cashier): void
+    {
+        $this->actingAs($cashier)->postJson('/data/action/pay', [
+            'id' => $id,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertOk();
+
+        foreach (['Antrean', 'Diproses', 'Siap disajikan'] as $status) {
+            $this->postJson('/data/action/advance', [
+                'id' => $id, 'expected' => $status,
+            ])->assertOk();
+        }
+
+        $this->assertDatabaseHas('pesanan', [
+            'id' => $id, 'status' => 'Selesai',
+        ]);
+    }
+
+    private function b14OtherCustomer(User $customer): User
+    {
+        return User::create([
+            'role_id' => $customer->role_id,
+            'name' => 'Customer B14',
+            'email' => 'other-b14@sela.test',
+            'password' => \Illuminate\Support\Facades\Hash::make(
+                (string) \Illuminate\Support\Str::uuid()
+            ),
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_b14_review_validation_and_update(): void
+    {
+        $customer = User::where('email', 'customer@sela.test')->firstOrFail();
+        $cashier = User::where('email', 'cashier@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $other = $this->b14OtherCustomer($customer);
+
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+        $outside = \App\Models\Menu::where('nama', 'Americano')->firstOrFail();
+
+        $id = $this->b12Checkout($customer);
+        $data = [
+            'id' => $id, 'product' => $menu->id,
+            'rating' => 1, 'text' => 'Ulasan B14',
+        ];
+
+        // Pesanan belum selesai tidak dapat diberi ulasan.
+        $this->postJson('/data/action/review', $data)->assertUnprocessable();
+        $this->assertDatabaseCount('ulasan', 0);
+
+        $this->b14CompleteOrder($id, $cashier);
+
+        foreach ([$other, $cashier, $owner] as $user) {
+            $this->actingAs($user)
+                ->postJson('/data/action/review', $data)->assertForbidden();
+        }
+
+        $this->actingAs($customer);
+
+        foreach ([0, 6, 2.5] as $invalid) {
+            $this->postJson('/data/action/review',
+                array_replace($data, ['rating' => $invalid])
+            )->assertUnprocessable();
+        }
+
+        $this->postJson('/data/action/review',
+            array_replace($data, ['product' => $outside->id])
+        )->assertNotFound();
+
+        $this->assertDatabaseCount('ulasan', 0);
+
+        $this->postJson('/data/action/review', $data)->assertOk();
+
+        $line = \Illuminate\Support\Facades\DB::table('detail_pesanan')
+            ->where('pesanan_id', $id)
+            ->where('menu_id', $menu->id)->firstOrFail();
+
+        $review = \App\Models\Ulasan::where('detail_pesanan_id', $line->id)
+            ->firstOrFail();
+
+        $this->assertDatabaseHas('ulasan', [
+            'id' => $review->id,
+            'detail_pesanan_id' => $line->id,
+            'rating' => 1,
+            'review' => 'Ulasan B14',
+        ]);
+
+        $this->postJson('/data/action/review',
+            array_replace($data, ['rating' => 5, 'text' => 'Ulasan diperbarui'])
+        )->assertOk();
+
+        $this->assertDatabaseCount('ulasan', 1);
+        $this->assertDatabaseHas('ulasan', [
+            'id' => $review->id,
+            'detail_pesanan_id' => $line->id,
+            'rating' => 5,
+            'review' => 'Ulasan diperbarui',
+        ]);
+    }
+
+    public function test_b14_moderation_and_public_rating_data(): void
+    {
+        $customer = User::where('email', 'customer@sela.test')->firstOrFail();
+        $cashier = User::where('email', 'cashier@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $other = $this->b14OtherCustomer($customer);
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+
+        $first = $this->b12Checkout($customer);
+        $this->b14CompleteOrder($first, $cashier);
+        $second = $this->b12Checkout($other);
+        $this->b14CompleteOrder($second, $cashier);
+
+        $data = [
+            'id' => $first, 'product' => $menu->id,
+            'rating' => 1, 'text' => 'Ulasan pertama',
+        ];
+
+        $this->actingAs($customer)
+            ->postJson('/data/action/review', $data)->assertOk();
+
+        $this->actingAs($other)
+            ->postJson('/data/action/review', [
+                'id' => $second, 'product' => $menu->id,
+                'rating' => 5, 'text' => 'Ulasan kedua',
+            ])->assertOk();
+
+        $line = \Illuminate\Support\Facades\DB::table('detail_pesanan')
+            ->where('pesanan_id', $first)
+            ->where('menu_id', $menu->id)->firstOrFail();
+
+        $review = \App\Models\Ulasan::where('detail_pesanan_id', $line->id)
+            ->firstOrFail();
+
+        $this->postJson('/data/action/moderate', [
+            'id' => $review->id,
+        ])->assertForbidden();
+
+        // Guest hanya menerima ulasan publik, tanpa ID pesanan.
+        $this->postJson('/data/logout')->assertOk();
+        $this->assertGuest();
+
+        $public = collect($this->getJson('/data/state')
+            ->assertOk()->json('reviews'))->where('product', $menu->id);
+
+        $this->assertCount(2, $public);
+        $this->assertEquals(3, $public->avg('rating'));
+
+        foreach ($public as $row) {
+            $this->assertFalse($row['hidden']);
+            $this->assertNull($row['order']);
+        }
+
+        $this->actingAs($owner)->postJson('/data/action/moderate', [
+            'id' => $review->id,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('ulasan', [
+            'id' => $review->id,
+            'is_visible' => false,
+            'dimoderasi_oleh' => $owner->id,
+        ]);
+
+        $ownerRow = collect($this->getJson('/data/state')
+            ->assertOk()->json('reviews'))->firstWhere('id', $review->id);
+        $this->assertTrue($ownerRow['hidden']);
+
+        // Pemilik ulasan boleh mengedit, tetapi tidak membuka moderasi.
+        $this->actingAs($customer)->postJson('/data/action/review',
+            array_replace($data, ['rating' => 3, 'text' => 'Edit tersembunyi'])
+        )->assertOk();
+
+        $own = collect($this->getJson('/data/state')
+            ->assertOk()->json('reviews'))->firstWhere('id', $review->id);
+
+        $this->assertTrue($own['hidden']);
+        $this->assertEquals($first, $own['order']);
+        $this->assertEquals(3, $own['rating']);
+
+        $otherReviews = collect($this->actingAs($other)
+            ->getJson('/data/state')->assertOk()->json('reviews'));
+
+        $this->assertNull($otherReviews->firstWhere('id', $review->id));
+
+        $this->postJson('/data/logout')->assertOk();
+        $this->assertGuest();
+
+        $public = collect($this->getJson('/data/state')
+            ->assertOk()->json('reviews'))->where('product', $menu->id);
+
+        $this->assertCount(1, $public);
+        $this->assertEquals(5, $public->avg('rating'));
+
+        // Owner dapat menampilkan kembali ulasan.
+        $this->actingAs($owner)->postJson('/data/action/moderate', [
+            'id' => $review->id,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('ulasan', [
+            'id' => $review->id, 'is_visible' => true, 'rating' => 3,
+        ]);
+
+        $this->postJson('/data/logout')->assertOk();
+        $this->assertGuest();
+
+        $public = collect($this->getJson('/data/state')
+            ->assertOk()->json('reviews'))->where('product', $menu->id);
+
+        $this->assertCount(2, $public);
+        $this->assertEquals(4, $public->avg('rating'));
+        $this->assertDatabaseCount('ulasan', 2);
+    }
 }
