@@ -781,4 +781,373 @@ class BriliiModuleTest extends TestCase
                 ->all()
         );
     }
+
+
+    private function b13ReceiptFixture(): array
+    {
+        $warehouse = User::where('email', 'warehouse@sela.test')
+            ->firstOrFail();
+
+        $owner = User::where('email', 'owner@sela.test')
+            ->firstOrFail();
+
+        $ingredient = \App\Models\BahanBaku::where(
+            'nama', 'Susu segar'
+        )->firstOrFail();
+
+        $vendor = \App\Models\Vendor::firstOrFail();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/purchase', [
+                'vendor' => $vendor->id,
+                'q'.$ingredient->id => 1000,
+                'c'.$ingredient->id => 20,
+            ])->assertOk();
+
+        $po = \App\Models\Pengadaan::latest('id')->firstOrFail();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/poapprove', [
+                'id' => $po->id,
+            ])->assertOk();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/receive', [
+                'id' => $po->id,
+                'q'.$ingredient->id => 600,
+                'key' => (string) \Illuminate\Support\Str::uuid(),
+            ])->assertOk();
+
+        $receipt = $po->daftarPenerimaan()->firstOrFail();
+
+        $detail = $receipt->daftarDetailPenerimaan()
+            ->firstOrFail();
+
+        return [$warehouse, $owner, $ingredient, $po, $detail];
+    }
+
+    private function b13StockSnapshot($ingredient): array
+    {
+        return [
+            $ingredient->fresh()->only([
+                'stok_fisik',
+                'stok_reservasi',
+                'nilai_persediaan',
+                'versi_stok',
+            ]),
+            \App\Models\KartuStok::where(
+                'bahan_baku_id', $ingredient->id
+            )->count(),
+            \App\Models\Penerimaan::count(),
+            \App\Models\DetailPenerimaan::count(),
+        ];
+    }
+
+    public function test_b13_supplier_return_workflow(): void
+    {
+        [$warehouse, $owner, $ingredient, $po, $detail] =
+            $this->b13ReceiptFixture();
+
+        $initial = $ingredient->fresh();
+        $before = $this->b13StockSnapshot($ingredient);
+
+        $payload = [
+            'source' => $detail->id,
+            'qty' => 100,
+            'reason' => 'Kemasan rusak',
+        ];
+
+        // Owner tidak boleh mengajukan retur.
+        $this->actingAs($owner)
+            ->postJson('/data/action/return', $payload)
+            ->assertForbidden();
+
+        // Jumlah nol tidak valid.
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/return',
+                array_replace($payload, ['qty' => 0])
+            )->assertUnprocessable();
+
+        // Pengajuan pertama akan ditolak Owner.
+        $this->postJson('/data/action/return', $payload)
+            ->assertOk();
+
+        $rejected = \App\Models\Retur::latest('id')
+            ->firstOrFail();
+
+        $this->assertSame(
+            $before,
+            $this->b13StockSnapshot($ingredient)
+        );
+
+        // Warehouse tidak boleh menyetujui retur.
+        $this->postJson('/data/action/approveret', [
+            'id' => $rejected->id,
+        ])->assertForbidden();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/rejectret', [
+                'id' => $rejected->id,
+            ])->assertOk();
+
+        $this->assertDatabaseHas('retur', [
+            'id' => $rejected->id,
+            'status' => 'Ditolak',
+            'disetujui_oleh' => $owner->id,
+        ]);
+
+        $this->assertSame(
+            $before,
+            $this->b13StockSnapshot($ingredient)
+        );
+
+        $this->postJson('/data/action/approveret', [
+            'id' => $rejected->id,
+        ])->assertUnprocessable();
+
+        // Pengajuan retur yang valid.
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/return', $payload)
+            ->assertOk();
+
+        $retur = \App\Models\Retur::latest('id')->firstOrFail();
+
+        $line = $retur->daftarDetailRetur()->firstOrFail();
+
+        $this->assertTrue(
+            $retur->penerimaan->is($detail->penerimaan)
+        );
+
+        $this->assertTrue(
+            $line->detail_penerimaan()->first()->is($detail)
+        );
+
+        $this->assertEquals(2000, $line->nilai_klaim);
+
+        $this->assertSame(
+            $before,
+            $this->b13StockSnapshot($ingredient)
+        );
+
+        // Barang pengganti sebelum persetujuan harus ditolak.
+        $this->postJson('/data/action/replacegoods', [
+            'id' => $retur->id,
+            'qty' => 100,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertUnprocessable();
+
+        // Owner menyetujui retur.
+        $this->actingAs($owner)
+            ->postJson('/data/action/approveret', [
+                'id' => $retur->id,
+            ])->assertOk();
+
+        $this->assertDatabaseHas('retur', [
+            'id' => $retur->id,
+            'status' => 'Dibukukan',
+            'disetujui_oleh' => $owner->id,
+        ]);
+
+        $this->assertEquals(
+            $initial->stok_fisik - 100,
+            $ingredient->fresh()->stok_fisik
+        );
+
+        $this->assertEquals(
+            $initial->versi_stok + 1,
+            $ingredient->fresh()->versi_stok
+        );
+
+        $this->assertDatabaseHas('kartu_stok', [
+            'detail_retur_id' => $line->id,
+            'bahan_baku_id' => $ingredient->id,
+            'jenis' => 'Retur',
+            'perubahan' => -100,
+            'dicatat_oleh' => $owner->id,
+        ]);
+
+        $approved = $this->b13StockSnapshot($ingredient);
+
+        // Persetujuan berulang tidak boleh mengurangi stok lagi.
+        $this->postJson('/data/action/approveret', [
+            'id' => $retur->id,
+        ])->assertUnprocessable();
+
+        $this->assertSame(
+            $approved,
+            $this->b13StockSnapshot($ingredient)
+        );
+
+        // Penggantian melebihi jumlah retur harus ditolak.
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/replacegoods', [
+                'id' => $retur->id,
+                'qty' => 101,
+                'key' => (string) \Illuminate\Support\Str::uuid(),
+            ])->assertUnprocessable();
+
+        $this->assertSame(
+            $approved,
+            $this->b13StockSnapshot($ingredient)
+        );
+
+        // Penggantian sebagian sebanyak 60.
+        $replacement = [
+            'id' => $retur->id,
+            'qty' => 60,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+        ];
+
+        $this->postJson('/data/action/replacegoods', $replacement)
+            ->assertOk();
+
+        $this->assertEquals(
+            $initial->stok_fisik - 40,
+            $ingredient->fresh()->stok_fisik
+        );
+
+        $replacementLine = \App\Models\DetailPenerimaan::where(
+            'detail_retur_id', $line->id
+        )->firstOrFail();
+
+        $this->assertTrue(
+            $replacementLine->returAsal->is($line)
+        );
+
+        $this->assertDatabaseHas('kartu_stok', [
+            'detail_penerimaan_id' => $replacementLine->id,
+            'jenis' => 'Pengganti retur',
+            'perubahan' => 60,
+            'dicatat_oleh' => $warehouse->id,
+        ]);
+
+        $partial = $this->b13StockSnapshot($ingredient);
+
+        // Request yang sama tidak boleh menggandakan stok.
+        $this->postJson('/data/action/replacegoods', $replacement)
+            ->assertOk();
+
+        $this->assertSame(
+            $partial,
+            $this->b13StockSnapshot($ingredient)
+        );
+
+        // Penggantian melebihi sisa 40 harus ditolak.
+        $this->postJson('/data/action/replacegoods', [
+            'id' => $retur->id,
+            'qty' => 41,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertUnprocessable();
+
+        $this->assertSame(
+            $partial,
+            $this->b13StockSnapshot($ingredient)
+        );
+
+        // Menyelesaikan sisa penggantian.
+        $this->postJson('/data/action/replacegoods', [
+            'id' => $retur->id,
+            'qty' => 40,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertOk();
+
+        $this->assertEquals(
+            100,
+            \App\Models\DetailPenerimaan::where(
+                'detail_retur_id', $line->id
+            )->sum('jumlah')
+        );
+
+        $this->assertEquals(
+            $initial->stok_fisik,
+            $ingredient->fresh()->stok_fisik
+        );
+
+        $this->assertEquals(
+            $initial->versi_stok + 3,
+            $ingredient->fresh()->versi_stok
+        );
+
+        $complete = $this->b13StockSnapshot($ingredient);
+
+        // Retur sudah diganti seluruhnya.
+        $this->postJson('/data/action/replacegoods', [
+            'id' => $retur->id,
+            'qty' => 1,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertUnprocessable();
+
+        $this->assertSame(
+            $complete,
+            $this->b13StockSnapshot($ingredient)
+        );
+    }
+
+    public function test_b13_invalid_return_rolls_back(): void
+    {
+        [$warehouse, $owner, $ingredient, $po, $detail] =
+            $this->b13ReceiptFixture();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/return', [
+                'source' => $detail->id,
+                'qty' => 601,
+                'reason' => 'Uji melebihi penerimaan',
+            ])->assertOk();
+
+        $retur = \App\Models\Retur::latest('id')->firstOrFail();
+
+        $before = $this->b13StockSnapshot($ingredient);
+
+        // Retur melebihi jumlah penerimaan ditolak saat approval.
+        $this->actingAs($owner)
+            ->postJson('/data/action/approveret', [
+                'id' => $retur->id,
+            ])->assertUnprocessable();
+
+        $this->assertSame(
+            $before,
+            $this->b13StockSnapshot($ingredient)
+        );
+
+        $this->assertEquals('Diajukan', $retur->fresh()->status);
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/return', [
+                'source' => $detail->id,
+                'qty' => 100,
+                'reason' => 'Uji stok tidak mencukupi',
+            ])->assertOk();
+
+        $retur = \App\Models\Retur::latest('id')->firstOrFail();
+
+        // Fixture khusus database pengujian:
+        // Simulasi seluruh stok sedang dialokasikan.
+        $ingredient->update([
+            'stok_reservasi' => $ingredient->fresh()->stok_fisik,
+        ]);
+
+        $reserved = $this->b13StockSnapshot($ingredient);
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/approveret', [
+                'id' => $retur->id,
+            ])->assertUnprocessable();
+
+        $this->assertSame(
+            $reserved,
+            $this->b13StockSnapshot($ingredient)
+        );
+
+        $this->assertDatabaseHas('retur', [
+            'id' => $retur->id,
+            'status' => 'Diajukan',
+        ]);
+
+        $line = $retur->daftarDetailRetur()->firstOrFail();
+
+        $this->assertDatabaseMissing('kartu_stok', [
+            'detail_retur_id' => $line->id,
+        ]);
+    }
 }
