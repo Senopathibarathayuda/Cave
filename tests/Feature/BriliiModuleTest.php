@@ -1365,4 +1365,203 @@ class BriliiModuleTest extends TestCase
         $this->assertEquals(4, $public->avg('rating'));
         $this->assertDatabaseCount('ulasan', 2);
     }
+
+
+    public function test_b15_all_role_pages_and_shared_layout(): void
+    {
+        $pages = [
+            'guest' => ['home', 'menu', 'login', 'register'],
+            'customer' => ['home', 'menu', 'cart', 'orders', 'account'],
+            'cashier' => ['dashboard', 'pos', 'orders', 'account'],
+            'warehouse' => ['dashboard', 'inventory', 'procurement', 'account'],
+            'owner' => ['dashboard', 'menu', 'inventory', 'procurement',
+                'orders', 'reports', 'staff', 'account'],
+        ];
+
+        foreach ($pages as $role => $list) {
+            if ($role !== 'guest') {
+                $this->actingAs(
+                    User::where('email', $role.'@sela.test')->firstOrFail()
+                );
+            }
+
+            foreach ($list as $page) {
+                $this->get('/cafe/'.$role.'/'.$page)->assertOk()
+                    ->assertSee("data-role='$role'", false)
+                    ->assertSee("data-page='$page'", false)
+                    ->assertSee('<div id="app"></div>', false)
+                    ->assertSee('csrf-token')
+                    ->assertSee('/cafe/app.js')
+                    ->assertSee('/cafe/styles.css');
+            }
+
+            if ($role !== 'guest') {
+                foreach ($pages as $target => $targets) {
+                    if ($target !== 'guest' && $target !== $role) {
+                        foreach ($targets as $page) {
+                            $this->get('/cafe/'.$target.'/'.$page)
+                                ->assertForbidden();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public function test_b15_transaction_state_is_consistent_across_roles(): void
+    {
+        $db = \Illuminate\Support\Facades\DB::class;
+
+        $account = fn ($role) =>
+            User::where('email', $role.'@sela.test')->firstOrFail();
+
+        $uuid = fn () =>
+            (string) \Illuminate\Support\Str::uuid();
+
+        $milk = $db::table('bahan_baku')
+            ->where('nama', 'Susu segar')->first();
+
+        $menu = $db::table('menu')
+            ->where('nama', 'House Latte')->first();
+
+        $vendor = $db::table('vendor')->first();
+
+        // Pengadaan oleh Gudang.
+
+        $this->actingAs($account('warehouse'))
+            ->postJson('/data/action/purchase', [
+                'vendor' => $vendor->id,
+                'q'.$milk->id => 200,
+                'c'.$milk->id => 20,
+            ])->assertOk();
+
+        $po = $db::table('pengadaan')
+            ->latest('id')->first();
+
+        // Persetujuan oleh Owner.
+
+        $this->actingAs($account('owner'))
+            ->postJson('/data/action/poapprove', [
+                'id' => $po->id,
+            ])->assertOk();
+
+        // Penerimaan sebagian oleh Gudang.
+
+        $this->actingAs($account('warehouse'))
+            ->postJson('/data/action/receive', [
+                'id' => $po->id,
+                'q'.$milk->id => 100,
+                'key' => $uuid(),
+            ])->assertOk();
+
+        // Checkout QRIS latihan oleh Customer.
+
+        $id = $this->actingAs($account('customer'))
+            ->postJson('/data/action/checkout', [
+                'key' => $uuid(),
+                'cart' => [$menu->id => 1],
+                'service' => 'Takeaway',
+                'payment' => 'QRIS',
+            ])->assertOk()->json('order_id');
+
+        $this->assertNotNull($id);
+
+        // Konfirmasi pembayaran dan produksi.
+
+        $this->actingAs($account('cashier'))
+            ->postJson('/data/action/pay', [
+                'id' => $id,
+                'key' => $uuid(),
+            ])->assertOk();
+
+        $this->postJson('/data/action/advance', [
+            'id' => $id,
+            'expected' => 'Antrean',
+        ])->assertOk();
+
+        // Konsistensi state pada setiap role.
+
+        foreach ([
+            'owner',
+            'warehouse',
+            'cashier',
+            'customer'
+        ] as $role) {
+
+            $state = $this->actingAs($account($role))
+                ->getJson('/data/state')->assertOk();
+
+            $order = collect($state->json('orders'))
+                ->firstWhere('id', $id);
+
+            $purchase = collect($state->json('purchases'))
+                ->firstWhere('id', $po->id);
+
+            $ingredient = collect($state->json('ingredients'))
+                ->firstWhere('id', $milk->id);
+
+            if ($role === 'warehouse') {
+                $this->assertNull($order);
+            } else {
+                $this->assertNotNull($order);
+                $this->assertSame('Diproses', $order['status']);
+                $this->assertTrue($order['paid']);
+            }
+
+            if (in_array($role, ['warehouse', 'owner'])) {
+
+                $this->assertNotNull($purchase);
+
+                $this->assertSame(
+                    'Diterima sebagian',
+                    $purchase['status']
+                );
+
+                $item = collect($purchase['items'])
+                    ->firstWhere('id', $milk->id);
+
+                $this->assertEquals(100, $item['received']);
+
+                $this->assertNotNull($ingredient);
+
+                $this->assertEquals(
+                    $milk->stok_fisik - 50,
+                    $ingredient['qty']
+                );
+
+                $this->assertEquals(
+                    0,
+                    $ingredient['reserved']
+                );
+
+            } else {
+
+                $this->assertSame(
+                    [],
+                    $state->json('purchases')
+                );
+
+                $this->assertSame(
+                    [],
+                    $state->json('ingredients')
+                );
+
+                $this->assertSame(
+                    [],
+                    $state->json('ledger')
+                );
+            }
+        }
+
+        // Guest tidak memperoleh data transaksi privat.
+
+        $this->postJson('/data/logout')->assertOk();
+
+        $this->getJson('/data/state')->assertOk()
+            ->assertJsonPath('orders', [])
+            ->assertJsonPath('purchases', [])
+            ->assertJsonPath('ingredients', [])
+            ->assertJsonPath('ledger', [])
+            ->assertJsonPath('profile', null);
+    }
 }
