@@ -9,13 +9,14 @@ class MasterController extends Controller
 {
     protected $table;
     protected $model;
+    protected $nameMax = 100;
     public function index(Request $r){return ($this->model)::query()->when($r->filled('q'),fn($q)=>$q->where('nama','ilike','%'.$r->input('q').'%'))->orderBy('id')->paginate(8);}
     public function show($id){return ($this->model)::findOrFail($id);}
     public function store(Request $r,CafeService $svc){return $this->write($r,$svc,0);}
     public function update(Request $r,CafeService $svc,$id){return $this->write($r,$svc,(int)$id);}
     private function write($r,$svc,$id){
         return $svc->atomic(function()use($r,$svc,$id){
-            $v=$r->validate(['name'=>'required|string|max:100']);$name=trim($v['name']);$svc->check($name!=='','Nama wajib diisi.');
+            $v=$r->validate(['name'=>'required|string|max:'.$this->nameMax]);$name=trim($v['name']);$svc->check($name!=='','Nama wajib diisi.');
             $svc->check(!DB::table($this->table)->whereRaw('lower(nama) = ?', [strtolower($name)])->where('id','<>',$id)->exists(),'Nama sudah dipakai.');
             if($id)$svc->row($this->table,$id);
             $data=['nama'=>$name];
