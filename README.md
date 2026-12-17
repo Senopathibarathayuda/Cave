@@ -37,22 +37,69 @@ NIM dan kontribusi aktual dilengkapi anggota sesuai pekerjaan yang benar-benar d
 ERD: [docs/ERD.md](docs/ERD.md). Pemetaan ketentuan: [docs/UAS.md](docs/UAS.md).
 
 ## Matriks akses
+
+C = Create, R = Read, U = Update, D = Delete.
+Tanda - berarti tidak memiliki akses.
+
 | Fitur | Guest | Customer | Kasir | Gudang | Owner |
 |---|---|---|---|---|---|
-| Katalog & rating publik | R | R | R | R | R |
-| Akun pribadi | - | RU | RU | RU | RU |
-| Menu, kategori, resep | - | - | - | - | CRUD |
-| Bahan, satuan, vendor | - | - | - | CRUD | R |
-| Pengadaan | - | - | - | CR | R, keputusan |
-| Penerimaan | - | - | - | CR | R |
-| Retur, penyesuaian | - | - | - | CR | R, keputusan |
-| Pesanan | - | CR sendiri | CRU | - | R |
+| Registrasi Customer | C | - | - | - | - |
+| Profil pribadi | - | RU | RU | RU | RU |
+| Katalog aktif | R | R | R | R | R |
+| M1 Bahan baku | - | - | - | CRUD | R |
+| M2 Menu | R publik | R publik | R publik | R publik | CRUD |
+| M3 Satuan | - | - | - | CRUD | R |
+| Vendor | - | - | - | CRUD | R |
+| Kategori | R | R | R | R | CRUD |
+| Resep menu | - | - | - | - | CRUD melalui menu |
+| T1 Pengadaan | - | - | - | CR | RU keputusan |
+| T2 Penerimaan | - | - | - | CR | R |
+| T3 Retur supplier | - | - | - | CR | RU keputusan |
+| Penerimaan pengganti | - | - | - | CR | R |
+| T4 Pemesanan | - | CR sendiri | CR | - | R |
+| Produksi | - | R sendiri | RU | - | R |
 | Pembayaran | - | R sendiri | CR | - | R |
-| Pembatalan | - | C sendiri sebelum bayar | CR | - | R, keputusan |
-| Refund | - | R sendiri | CRU | - | R, keputusan |
-| Ulasan | R publik | CRU sendiri | R publik | R publik | R, moderasi |
+| Dana tambahan | - | R sendiri | CR | - | R |
+| Pembatalan | - | CR sendiri sebelum bayar | CR | - | RU keputusan |
+| Refund | - | R sendiri | CRU | - | RU keputusan |
+| T5 Penyesuaian stok | - | - | - | CR | RU keputusan |
+| Persediaan | - | - | - | R | R |
+| Kartu stok | - | - | - | R | R |
+| Ulasan | R publik | R publik, CRU sendiri | R publik | R publik | RU moderasi |
 | Akun staf | - | - | - | - | CRU |
-| Laporan | - | - | - | - | R |
+| Laporan penjualan | - | - | - | - | R |
+| Laporan pengadaan | - | - | - | - | R |
+| Laporan persediaan | - | - | - | - | R |
+
+### Ketentuan akses
+
+- Customer hanya dapat mengakses pesanan sendiri.
+- Kasir menangani pembayaran dan produksi.
+- Gudang menangani pengadaan dan persediaan.
+- Owner menangani persetujuan, menu, staf dan laporan.
+- Resep dikelola melalui CRUD menu.
+- Transaksi tidak memiliki penghapusan langsung.
+- Kartu stok berubah melalui service transaksi.
+- Hak akses dibatasi status dan kepemilikan.
+- RBAC diperiksa oleh middleware dan CafeService.
+- CafeState membatasi data berdasarkan role.
+- Akses publik berbeda dengan akses resource administrasi.
+
+## Catatan kontribusi aktual
+
+| Anggota | NIM | Bukti commit |
+|---|---|---|
+| Seno | Belum dikonfirmasi | 44bb103, 2ef0df2 |
+| Brilii | Belum dikonfirmasi | 557e7eb, 2c86780 |
+| Celsi | Belum dikonfirmasi | 0ef4e3a, f78f6ee |
+
+Seno: pengujian penerimaan dan UI pengadaan.
+Brilii: pengujian retur supplier dan ulasan.
+Celsi: pengujian CRUD dan konsistensi transaksi.
+
+Nama lengkap dan NIM harus dilengkapi berdasarkan identitas resmi.
+S17 dan B14 belum digabungkan ke main saat C15 disusun.
+Kontribusi dicatat berdasarkan perubahan nyata, bukan seluruh baseline.
 
 ## Uji
 Setelah runtime siap, gunakan `docker compose exec app php artisan route:list`. Buat database tes terpisah dengan `docker compose exec db createdb -U sela sela_test` (sekali saja). Jalankan `docker compose exec -e DB_DATABASE=sela_test -e APP_CONFIG_CACHE=/tmp/cave-test-config.php app php artisan test --filter=SelaFlowTest`. APP_CONFIG_CACHE menghindari cache konfigurasi operasional. Jangan menjalankan RefreshDatabase terhadap database operasional. Tes harus diverifikasi pada lingkungan tim; hasil tidak diklaim lulus sebelum dijalankan.
