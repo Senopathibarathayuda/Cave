@@ -14,7 +14,7 @@ class DatabaseSeeder extends Seeder
             $accounts=[];
             foreach(['owner'=>'Owner Cave','warehouse'=>'Petugas Gudang','cashier'=>'Kasir Cave','customer'=>'Pelanggan Cave'] as $role=>$name){
                 $rid=$svc->insert('roles',['nama'=>$role]);
-                $accounts[$role]=$svc->insert('users',['role_id'=>$rid,'name'=>$name,'email'=>$role.'@cave.test','password'=>Hash::make('Cave12345!'),'is_active'=>true]);
+                $accounts[$role]=$svc->insert('users',['role_id'=>$rid,'name'=>$name,'email'=>$role.'@cave.test','password'=>Hash::make($this->seedPassword($role)),'is_active'=>true]);
             }
             $units=[];foreach(['g','ml','pcs'] as $u)$units[$u]=$svc->insert('satuan',['nama'=>$u]);
             $cats=[];foreach(['Coffee','Non-coffee','Bakery'] as $c)$cats[$c]=$svc->insert('kategori_menu',['nama'=>$c]);
@@ -36,5 +36,24 @@ class DatabaseSeeder extends Seeder
             }
             foreach(['Kebun Kopi Nusantara','Fresh Dairy Supply'] as $name)$svc->insert('vendor',['nama'=>$name,'kontak'=>'Tim penjualan']);
         });
+    }
+
+    private function seedPassword(string $role): string
+    {
+        if (!app()->environment('production')) {
+            return 'Cave12345!';
+        }
+
+        $password = env('CAVE_' . strtoupper($role) . '_PASSWORD');
+
+        if (!is_string($password) ||
+            strlen($password) < 16 ||
+            strlen($password) > 72) {
+            throw new \RuntimeException(
+                'Password deployment belum sesuai untuk role ' . $role
+            );
+        }
+
+        return $password;
     }
 }
