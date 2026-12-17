@@ -814,4 +814,259 @@ class CelsiModuleTest extends TestCase
             }
         }
     }
+
+
+    public function test_c14_integrated_stock_refund_and_report(): void
+    {
+        $db = \Illuminate\Support\Facades\DB::class;
+
+        $account = fn ($role) =>
+            \App\Models\User::where(
+                'email', $role.'@sela.test'
+            )->firstOrFail();
+
+        $uuid = fn () =>
+            (string) \Illuminate\Support\Str::uuid();
+
+        $warehouse = $account('warehouse');
+        $owner = $account('owner');
+        $cashier = $account('cashier');
+        $customer = $account('customer');
+
+        $milk = $db::table('bahan_baku')
+            ->where('nama', 'Susu segar')->first();
+
+        $menu = $db::table('menu')
+            ->where('nama', 'House Latte')->first();
+
+        $vendor = $db::table('vendor')->first();
+
+        $stock = fn () =>
+            $db::table('bahan_baku')->find($milk->id);
+
+        $ledger = fn () =>
+            $db::table('kartu_stok')
+                ->where('bahan_baku_id', $milk->id);
+
+        $initialCount = $ledger()->count();
+
+        // Pengadaan dan penerimaan bahan baku.
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/purchase', [
+                'vendor' => $vendor->id,
+                'q'.$milk->id => 200,
+                'c'.$milk->id => 20,
+            ])->assertOk();
+
+        $po = $db::table('pengadaan')
+            ->latest('id')->first();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/poapprove', [
+                'id' => $po->id,
+            ])->assertOk();
+
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/receive', [
+                'id' => $po->id,
+                'q'.$milk->id => 200,
+                'key' => $uuid(),
+            ])->assertOk();
+
+        $this->assertEquals(
+            $milk->stok_fisik + 200,
+            $stock()->stok_fisik
+        );
+
+        // Pengajuan penyesuaian sebelum produksi.
+        $adjust = [
+            'ingredient' => $milk->id,
+            'type' => 'Waste',
+            'qty' => 50,
+            'cost' => 0,
+            'reason' => 'Uji integrasi C14',
+        ];
+
+        $this->postJson('/data/action/adjust', $adjust)
+            ->assertOk();
+
+        $stale = $db::table('penyesuaian_stok')
+            ->latest('id')->value('id');
+
+        // Checkout dan reservasi bahan.
+        $id = $this->actingAs($customer)
+            ->postJson('/data/action/checkout', [
+                'key' => $uuid(),
+                'cart' => [$menu->id => 2],
+                'service' => 'Takeaway',
+                'payment' => 'Tunai',
+            ])->assertOk()->json('order_id');
+
+        $this->assertEquals(
+            300,
+            $stock()->stok_reservasi
+        );
+
+        // Pembayaran dan produksi.
+        $this->actingAs($cashier)
+            ->postJson('/data/action/pay', [
+                'id' => $id,
+                'key' => $uuid(),
+            ])->assertOk();
+
+        foreach ([
+            'Antrean',
+            'Diproses',
+            'Siap disajikan'
+        ] as $status) {
+            $this->postJson('/data/action/advance', [
+                'id' => $id,
+                'expected' => $status,
+            ])->assertOk();
+        }
+
+        $this->assertEquals(
+            $milk->stok_fisik - 100,
+            $stock()->stok_fisik
+        );
+
+        $this->assertEquals(
+            0,
+            $stock()->stok_reservasi
+        );
+
+        // Penyesuaian lama harus ditolak karena versi stok berubah.
+        $before = $stock();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/approveadj', [
+                'id' => $stale,
+            ])->assertUnprocessable();
+
+        $this->assertEquals($before, $stock());
+
+        $this->assertDatabaseMissing('kartu_stok', [
+            'penyesuaian_stok_id' => $stale,
+        ]);
+
+        $this->assertDatabaseHas('penyesuaian_stok', [
+            'id' => $stale,
+            'status' => 'Diajukan',
+        ]);
+
+        $this->postJson('/data/action/rejectadj', [
+            'id' => $stale,
+        ])->assertOk();
+
+        // Pengajuan ulang dengan versi stok terbaru.
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/adjust', $adjust)
+            ->assertOk();
+
+        $fresh = $db::table('penyesuaian_stok')
+            ->latest('id')->value('id');
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/approveadj', [
+                'id' => $fresh,
+            ])->assertOk();
+
+        $this->assertDatabaseHas('kartu_stok', [
+            'penyesuaian_stok_id' => $fresh,
+            'jenis' => 'Waste',
+            'perubahan' => -50,
+        ]);
+
+        // Konsistensi stok fisik, nilai dan ledger.
+        $this->assertEquals(
+            $milk->stok_fisik - 150,
+            $stock()->stok_fisik
+        );
+
+        $this->assertEquals(
+            $milk->nilai_persediaan - 3000,
+            $stock()->nilai_persediaan
+        );
+
+        $this->assertEquals(
+            $milk->versi_stok + 3,
+            $stock()->versi_stok
+        );
+
+        $this->assertEquals(
+            $initialCount + 3,
+            $ledger()->count()
+        );
+
+        $this->assertEquals(
+            $stock()->stok_fisik,
+            $ledger()->sum('perubahan')
+        );
+
+        $this->assertEquals(
+            $stock()->nilai_persediaan,
+            $ledger()->sum('perubahan_nilai')
+        );
+
+        // Refund tidak boleh mengembalikan bahan yang telah digunakan.
+        $payment = $db::table('pembayaran')
+            ->where('pesanan_id', $id)->first();
+
+        $beforeRefund = $stock();
+
+        $this->actingAs($cashier)
+            ->postJson('/data/action/refund', [
+                'id' => $id,
+                'payment_id' => $payment->id,
+                'qty' => 5000,
+                'reason' => 'Uji refund C14',
+            ])->assertOk();
+
+        $refund = $db::table('refund')
+            ->where('pembayaran_id', $payment->id)
+            ->latest('id')->first();
+
+        $payload = [
+            'id' => $id,
+            'refund_id' => $refund->id,
+        ];
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/refundapprove', $payload)
+            ->assertOk();
+
+        $this->actingAs($cashier)
+            ->postJson('/data/action/refundpost', $payload)
+            ->assertOk();
+
+        $this->assertDatabaseHas('refund', [
+            'id' => $refund->id,
+            'status' => 'Dikembalikan',
+        ]);
+
+        $this->assertEquals(
+            $beforeRefund,
+            $stock()
+        );
+
+        $this->assertEquals(
+            $initialCount + 3,
+            $ledger()->count()
+        );
+
+        $this->assertDatabaseHas('pesanan', [
+            'id' => $id,
+            'status' => 'Selesai',
+        ]);
+
+        // Verifikasi laporan setelah transaksi terintegrasi.
+        $report = $this->actingAs($owner)
+            ->getJson('/data/report')->assertOk();
+
+        $this->assertEquals(56000, $report->json('gross'));
+        $this->assertEquals(5000, $report->json('refund'));
+        $this->assertEquals(12480, $report->json('cost'));
+        $this->assertEquals(51000, $report->json('net'));
+        $this->assertEquals(38520, $report->json('margin'));
+    }
 }
