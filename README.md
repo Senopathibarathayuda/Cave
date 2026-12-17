@@ -62,3 +62,8 @@ Pembayaran manual, satu pelunasan per pesanan, tanpa payment gateway atau split 
 
 ## Sumber dan riwayat
 Lihat [sumber foto](docs/PHOTO_SOURCES.md), [audit desain](docs/AUDIT_UNSLOP.md) dan [catatan integrasi sebelumnya](docs/QA_INTEGRASI.md). Pertahankan atribusi sumber serta pengungkapan penggunaan alat bantu sesuai ketentuan mata kuliah.
+
+## Docker verification
+- Migration successful.
+- 39 routes registered.
+- Automated tests: 4 passed, 39 assertions.
