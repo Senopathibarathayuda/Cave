@@ -134,7 +134,7 @@ Hasil pengujian aktual tersedia di docs/QA_INTEGRASI.md.
 Pembayaran manual, satu pelunasan per pesanan, tanpa payment gateway atau split payment. Dana tambahan/terlambat dicatat manual secara terpisah dan dapat direfund tanpa mengakui penjualan. Retur vendor mendukung penerimaan pengganti dengan batas kuantitas retur; utang vendor dan pelunasan klaim tidak dicakup. Produksi satu kesatuan pesanan. Penyesuaian stok per bahan; waste memerlukan persetujuan, stok terkendala ditangani melalui pembatalan. Laporan bukan akuntansi lengkap; rekap pengadaan di frontend berdasarkan tanggal dokumen, bukan buku kas vendor. Foto produk memakai Pexels online; hero tersedia lokal. Reservasi kedaluwarsa saat permintaan state/aksi berikutnya (belum scheduler background). Hak akses diterapkan server-side. Belum audit keamanan produksi atau uji konkurensi riil. Data test tidak mewakili bisnis aktual.
 
 ## Sumber dan riwayat
-Lihat [sumber foto](docs/PHOTO_SOURCES.md), [audit desain](docs/AUDIT_UNSLOP.md) dan [catatan integrasi sebelumnya](docs/QA_INTEGRASI.md). Pertahankan atribusi sumber serta pengungkapan penggunaan alat bantu sesuai ketentuan mata kuliah.
+Lihat [sumber foto](docs/PHOTO_SOURCES.md) dan [catatan integrasi sebelumnya](docs/QA_INTEGRASI.md). Pertahankan atribusi sumber serta pengungkapan penggunaan alat bantu sesuai ketentuan mata kuliah.
 
 ## Docker verification - catatan baseline
 - Migration successful.
@@ -154,7 +154,6 @@ Lihat [sumber foto](docs/PHOTO_SOURCES.md), [audit desain](docs/AUDIT_UNSLOP.md)
 ## Atribusi dan penggunaan alat bantu
 
 - Foto referensi: Pexels, lihat docs/PHOTO_SOURCES.md.
-- Metode audit desain: Unslop, lihat docs/AUDIT_UNSLOP.md.
 - ChatGPT digunakan untuk analisis source, penyusunan
   patch, pengujian dan bantuan dokumentasi.
 - Anggota wajib memahami, mereview, menjalankan dan
