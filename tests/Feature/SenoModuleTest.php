@@ -1049,4 +1049,184 @@ class SenoModuleTest extends TestCase
             $secondReceipt->fresh()->daftarDetailPenerimaan
         );
     }
+
+
+    public function test_s16_receipt_stock_and_idempotency(): void
+    {
+        $warehouse = User::where('email', 'warehouse@sela.test')->firstOrFail();
+        $owner = User::where('email', 'owner@sela.test')->firstOrFail();
+        $vendor = \App\Models\Vendor::firstOrFail();
+        $bahan = \App\Models\BahanBaku::firstOrFail();
+
+        $this->actingAs($warehouse)->postJson('/data/action/purchase', [
+            'vendor' => $vendor->id,
+            'q'.$bahan->id => 1000,
+            'c'.$bahan->id => 20,
+        ])->assertOk();
+
+        $po = \App\Models\Pengadaan::latest('id')->firstOrFail();
+        $line = $po->daftarDetailPengadaan()->firstOrFail();
+        $initial = $bahan->fresh();
+
+        $ledger = \App\Models\KartuStok::where(
+            'bahan_baku_id', $bahan->id
+        );
+
+        $initialCount = (clone $ledger)->count();
+
+        $snapshot = function () use ($bahan, $po, $line, $ledger) {
+            return [
+                $bahan->fresh()->only([
+                    'stok_fisik',
+                    'stok_reservasi',
+                    'nilai_persediaan',
+                    'versi_stok'
+                ]),
+                $po->fresh()->status,
+                $po->daftarPenerimaan()->count(),
+                $line->daftarDetailPenerimaan()->count(),
+                (clone $ledger)->count(),
+            ];
+        };
+
+        $first = [
+            'id' => $po->id,
+            'q'.$bahan->id => 600,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+        ];
+
+        $before = $snapshot();
+
+        // Penerimaan sebelum persetujuan harus ditolak.
+        $this->postJson('/data/action/receive', $first)
+            ->assertUnprocessable();
+
+        $this->assertSame($before, $snapshot());
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/poapprove', [
+                'id' => $po->id,
+            ])->assertOk();
+
+        // Owner tidak boleh melakukan penerimaan.
+        $this->postJson('/data/action/receive', $first)
+            ->assertForbidden();
+
+        // Penerimaan pertama sebanyak 600.
+        $this->actingAs($warehouse)
+            ->postJson('/data/action/receive', $first)
+            ->assertOk();
+
+        $this->assertEquals(
+            'Diterima sebagian',
+            $po->fresh()->status
+        );
+
+        $this->assertEquals(
+            600,
+            $line->daftarDetailPenerimaan()->sum('jumlah')
+        );
+
+        $this->assertEquals(
+            $initial->stok_fisik + 600,
+            $bahan->fresh()->stok_fisik
+        );
+
+        $this->assertEquals(
+            $initial->nilai_persediaan + 12000,
+            $bahan->fresh()->nilai_persediaan
+        );
+
+        $this->assertEquals(
+            $initialCount + 1,
+            (clone $ledger)->count()
+        );
+
+        $detail = $line->daftarDetailPenerimaan()->firstOrFail();
+
+        $this->assertDatabaseHas('kartu_stok', [
+            'detail_penerimaan_id' => $detail->id,
+            'bahan_baku_id' => $bahan->id,
+            'dicatat_oleh' => $warehouse->id,
+            'jenis' => 'Penerimaan',
+            'perubahan' => 600,
+            'saldo' => $initial->stok_fisik + 600,
+            'perubahan_nilai' => 12000,
+        ]);
+
+        // Request yang sama tidak boleh menambah stok dua kali.
+        $partial = $snapshot();
+
+        $this->postJson('/data/action/receive', $first)
+            ->assertOk();
+
+        $this->assertSame($partial, $snapshot());
+
+        // Penerimaan melebihi sisa harus ditolak.
+        $this->postJson('/data/action/receive', [
+            'id' => $po->id,
+            'q'.$bahan->id => 401,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertUnprocessable();
+
+        $this->assertSame($partial, $snapshot());
+
+        // Penerimaan sisa sebanyak 400.
+        $last = [
+            'id' => $po->id,
+            'q'.$bahan->id => 400,
+            'key' => (string) \Illuminate\Support\Str::uuid(),
+        ];
+
+        $this->postJson('/data/action/receive', $last)
+            ->assertOk();
+
+        $this->assertEquals(
+            'Selesai',
+            $po->fresh()->status
+        );
+
+        $this->assertEquals(
+            2,
+            $po->daftarPenerimaan()->count()
+        );
+
+        $this->assertEquals(
+            1000,
+            $line->daftarDetailPenerimaan()->sum('jumlah')
+        );
+
+        $this->assertEquals(
+            $initial->stok_fisik + 1000,
+            $bahan->fresh()->stok_fisik
+        );
+
+        $this->assertEquals(
+            $initial->nilai_persediaan + 20000,
+            $bahan->fresh()->nilai_persediaan
+        );
+
+        $this->assertEquals(
+            $initial->stok_reservasi,
+            $bahan->fresh()->stok_reservasi
+        );
+
+        $this->assertEquals(
+            $initial->versi_stok + 2,
+            $bahan->fresh()->versi_stok
+        );
+
+        $this->assertEquals(
+            $initialCount + 2,
+            (clone $ledger)->count()
+        );
+
+        // Pengulangan penerimaan terakhir tetap tidak mengubah stok.
+        $complete = $snapshot();
+
+        $this->postJson('/data/action/receive', $last)
+            ->assertOk();
+
+        $this->assertSame($complete, $snapshot());
+    }
 }
