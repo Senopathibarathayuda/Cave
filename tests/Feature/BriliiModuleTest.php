@@ -548,4 +548,237 @@ class BriliiModuleTest extends TestCase
         $this->assertEquals(0, $needs->first()->fresh()->biaya);
         $this->assertEquals(2, $order->daftarRiwayatStatusPesanan()->count());
     }
+
+    private function b12Checkout(User $customer): int
+    {
+        $menu = \App\Models\Menu::where('nama', 'House Latte')->firstOrFail();
+
+        return (int) $this->actingAs($customer)
+            ->postJson('/data/action/checkout', [
+                'key' => (string) \Illuminate\Support\Str::uuid(),
+                'cart' => [$menu->id => 1],
+                'service' => 'Takeaway',
+                'payment' => 'Tunai',
+            ])->assertOk()->json('order_id');
+    }
+
+    private function b12Stock(): array
+    {
+        return \Illuminate\Support\Facades\DB::table('bahan_baku')
+            ->orderBy('id')
+            ->get(['id', 'stok_fisik', 'stok_reservasi'])
+            ->toArray();
+    }
+
+    public function test_b12_customer_tracking_and_direct_cancellation(): void
+    {
+        $customer = User::where('email', 'customer@sela.test')
+            ->firstOrFail();
+
+        $other = User::create([
+            'role_id' => $customer->role_id,
+            'name' => 'Customer B12',
+            'email' => 'other-b12@sela.test',
+            'password' => \Illuminate\Support\Facades\Hash::make(
+                (string) \Illuminate\Support\Str::uuid()
+            ),
+            'is_active' => true,
+        ]);
+
+        $otherId = $this->b12Checkout($other);
+        $before = $this->b12Stock();
+        $id = $this->b12Checkout($customer);
+
+        $orders = $this->getJson('/data/state')
+            ->assertOk()
+            ->json('orders');
+
+        $this->assertContains(
+            $id,
+            array_column($orders, 'id')
+        );
+
+        $this->assertNotContains(
+            $otherId,
+            array_column($orders, 'id')
+        );
+
+        $this->assertNotEquals(
+            $before,
+            $this->b12Stock()
+        );
+
+        $this->actingAs($other)
+            ->postJson('/data/action/cancel', [
+                'id' => $id,
+                'reason' => 'Bukan pesanan sendiri',
+            ])->assertForbidden();
+
+        $this->actingAs($customer)
+            ->postJson('/data/action/cancel', [
+                'id' => $id,
+                'reason' => 'Uji pembatalan sebelum bayar',
+            ])->assertOk();
+
+        $this->assertDatabaseHas('pesanan', [
+            'id' => $id,
+            'status' => 'Dibatalkan',
+            'reservasi' => 'released',
+        ]);
+
+        $this->assertDatabaseHas('pembatalan_pesanan', [
+            'pesanan_id' => $id,
+            'status' => 'Disetujui',
+            'diajukan_oleh' => $customer->id,
+            'diputuskan_oleh' => $customer->id,
+        ]);
+
+        $this->assertEquals(
+            $before,
+            $this->b12Stock()
+        );
+
+        $this->postJson('/data/action/cancel', [
+            'id' => $id,
+            'reason' => 'Ulang',
+        ])->assertUnprocessable();
+
+        $this->assertEquals(
+            $before,
+            $this->b12Stock()
+        );
+
+        $order = \App\Models\Pesanan::findOrFail($id);
+
+        $this->assertEquals(
+            ['Menunggu pembayaran', 'Dibatalkan'],
+            $order->daftarRiwayatStatusPesanan()
+                ->orderBy('id')
+                ->pluck('status')
+                ->all()
+        );
+    }
+
+    public function test_b12_paid_cancellation_owner_rejects_then_approves(): void
+    {
+        $customer = User::where('email', 'customer@sela.test')
+            ->firstOrFail();
+
+        $cashier = User::where('email', 'cashier@sela.test')
+            ->firstOrFail();
+
+        $owner = User::where('email', 'owner@sela.test')
+            ->firstOrFail();
+
+        $before = $this->b12Stock();
+        $id = $this->b12Checkout($customer);
+
+        $this->actingAs($cashier)
+            ->postJson('/data/action/pay', [
+                'id' => $id,
+                'key' => (string) \Illuminate\Support\Str::uuid(),
+            ])->assertOk();
+
+        $reserved = $this->b12Stock();
+
+        $payload = [
+            'id' => $id,
+            'reason' => 'Uji pembatalan setelah bayar',
+        ];
+
+        $this->actingAs($customer)
+            ->postJson('/data/action/cancel', $payload)
+            ->assertUnprocessable();
+
+        $this->actingAs($cashier)
+            ->postJson('/data/action/cancel', $payload)
+            ->assertOk();
+
+        $this->assertDatabaseHas('pembatalan_pesanan', [
+            'pesanan_id' => $id,
+            'status' => 'Diajukan',
+            'diajukan_oleh' => $cashier->id,
+        ]);
+
+        $this->postJson('/data/action/cancelapprove', [
+            'id' => $id,
+        ])->assertForbidden();
+
+        $this->postJson('/data/action/advance', [
+            'id' => $id,
+            'expected' => 'Antrean',
+        ])->assertUnprocessable();
+
+        $this->assertEquals(
+            $reserved,
+            $this->b12Stock()
+        );
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/cancelreject', [
+                'id' => $id,
+            ])->assertOk();
+
+        $this->assertDatabaseHas('pembatalan_pesanan', [
+            'pesanan_id' => $id,
+            'status' => 'Ditolak',
+            'diputuskan_oleh' => $owner->id,
+        ]);
+
+        $this->assertDatabaseHas('pesanan', [
+            'id' => $id,
+            'status' => 'Antrean',
+            'reservasi' => 'allocated',
+        ]);
+
+        $this->assertEquals(
+            $reserved,
+            $this->b12Stock()
+        );
+
+        $this->actingAs($cashier)
+            ->postJson('/data/action/cancel', $payload)
+            ->assertOk();
+
+        $this->actingAs($owner)
+            ->postJson('/data/action/cancelapprove', [
+                'id' => $id,
+            ])->assertOk();
+
+        $this->assertDatabaseHas('pembatalan_pesanan', [
+            'pesanan_id' => $id,
+            'status' => 'Disetujui',
+            'diputuskan_oleh' => $owner->id,
+        ]);
+
+        $this->assertDatabaseHas('pesanan', [
+            'id' => $id,
+            'status' => 'Dibatalkan',
+            'reservasi' => 'released',
+        ]);
+
+        $this->assertEquals(
+            $before,
+            $this->b12Stock()
+        );
+
+        $this->postJson('/data/action/cancelapprove', [
+            'id' => $id,
+        ])->assertUnprocessable();
+
+        $this->assertEquals(
+            $before,
+            $this->b12Stock()
+        );
+
+        $order = \App\Models\Pesanan::findOrFail($id);
+
+        $this->assertEquals(
+            ['Menunggu pembayaran', 'Antrean', 'Dibatalkan'],
+            $order->daftarRiwayatStatusPesanan()
+                ->orderBy('id')
+                ->pluck('status')
+                ->all()
+        );
+    }
 }
