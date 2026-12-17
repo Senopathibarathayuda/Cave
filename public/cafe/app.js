@@ -54,7 +54,9 @@ function staff(){return title('Access control','Akun staf','',btn('Tambah staf',
 function account(){return (role==='customer'?intro('My account','Akun saya.',''):title('Profile','Akun saya',''))+`<section class="panel" style="max-width:550px"><form class="stack" data-form="profile">${field('Nama','name','text',S.profile.name)}${field('Email','email','email',S.profile.email)}<button type="submit" class="btn">Simpan profil</button>${btn('Ubah password','password','btn alt')}</form></section>`}
 function render(){let html='';if(page==='home')html=home();else if(['login','register'].includes(page))html=auth();else if(page==='menu')html=role==='owner'?menuAdmin():intro('The menu','Daftar menu','')+catalog();else if(page==='cart')html=intro('Your cart','Keranjang','')+`<div class="public-columns"><section class="panel">${cartPanel()}</section>${panel('Cara pemesanan','<p>Bayar dengan tunai atau QRIS. Pesanan mulai dibuat setelah pembayaran dikonfirmasi kasir.</p>')}</div>`;else if(page==='orders')html=orderList(role==='customer');else if(page==='dashboard')html=dashboard();else if(page==='pos')html=title('Cashier workspace','Kasir (POS)','')+`<div class="pos-grid"><section>${catalog(true)}</section><section class="panel receipt">${cartPanel(true)}</section></div>`;else if(page==='inventory')html=inventory();else if(page==='procurement')html=procurement();else if(page==='reports')html=reports();else if(page==='staff')html=staff();else if(page==='account')html=account();$('#content').innerHTML=html;document.title=nav[role].find(n=>n[0]===page)[1]+' · Cave';}
 function orderDetail(o){let publicView=role==='customer',st=['Menunggu pembayaran','Antrean','Diproses','Siap disajikan','Selesai'],idx=st.indexOf(o.status);let actions='';if(role==='cashier'){if(!o.paid&&o.status==='Menunggu pembayaran')actions+=btn('Konfirmasi pembayaran','pay:'+o.id);if(o.paid&&o.cancelRequest?.status!=='Diajukan'&&['Antrean','Diproses','Siap disajikan'].includes(o.status))actions+=btn({'Antrean':'Mulai produksi','Diproses':'Siap disajikan','Siap disajikan':'Selesaikan pesanan'}[o.status],'advance:'+o.id);if(!['Selesai','Dibatalkan','Kedaluwarsa'].includes(o.status)&&(!o.cancelRequest||o.cancelRequest.status==='Ditolak'))actions+=btn('Ajukan pembatalan','cancel:'+o.id,'btn danger');if((!o.refundRequest||['Ditolak','Dikembalikan'].includes(o.refundRequest.status))&&(o.payments||[]).some(p=>p.remaining>0&&(!p.allocated||['Selesai','Dibatalkan'].includes(o.status))))actions+=btn('Ajukan refund','refund:'+o.id,'btn alt');if(o.paid||['Kedaluwarsa','Dibatalkan','Terkendala stok'].includes(o.status))actions+=btn('Catat dana tambahan','extra:'+o.id,'btn alt sm');if(o.refundRequest?.status==='Disetujui')actions+=btn('Catat dana dikembalikan','refundpost:'+o.id,'btn');}if(role==='owner'&&o.cancelRequest?.status==='Diajukan')actions+=btn('Setujui pembatalan','cancelapprove:'+o.id)+btn('Tolak pembatalan','cancelreject:'+o.id,'btn alt');if(role==='owner'&&o.refundRequest?.status==='Diajukan')actions+=btn('Setujui refund','refundapprove:'+o.id)+btn('Tolak refund','refundreject:'+o.id,'btn alt');if(publicView&&!o.paid&&o.status==='Menunggu pembayaran'&&o.payment==='QRIS')actions+=btn('Tampilkan QR pembayaran','qris:'+o.id);if(publicView&&!o.paid&&o.status==='Menunggu pembayaran')actions+=btn('Batalkan pesanan','cancel:'+o.id,'btn danger');if(publicView&&o.status==='Selesai')actions+=o.items.map(p=>btn(S.reviews.some(r=>r.order===o.id&&r.product===p.id)?'Edit ulasan '+esc(p.name):'Beri ulasan '+esc(p.name),'review:'+o.id+':'+p.id,'btn alt sm')).join('');return `<div class="row between"><span>${esc(o.channel)} · ${esc(o.service)} ${esc(o.table)}</span>${status(o.status)}</div><small>${date(o.date)}</small>${o.items.map(p=>`<div class="row between"><div><strong>${esc(p.name)}</strong><div><small>${p.qty} × ${money(p.price)}</small></div></div><strong>${money(p.qty*p.price)}</strong></div>`).join('')}<div class="total"><span>Total</span><strong>${money(amount(o))}</strong></div><div class="row between"><span>Pembayaran ${esc(o.payment)}</span>${chip(o.paid?'Dibayar':'Belum dibayar',o.paid?'':'warn')}</div>${(o.payments||[]).filter(p=>!p.allocated).map(p=>`<div class="notice warn">Dana tambahan ${money(p.amount)} · Sisa pengembalian ${money(p.remaining)}</div>`).join('')}${o.note?`<small>Catatan: ${esc(o.note)}</small>`:''}${o.cancelRequest?`<div class="notice warn">Pembatalan: ${esc(o.cancelRequest.status)} · ${esc(o.cancelRequest.reason)}</div>`:''}${o.refundRequest?`<div class="notice">Refund ${money(o.refundRequest.qty)} · ${esc(o.refundRequest.status)}</div>`:''}${idx>=0?`<div class="timeline">${st.map((x,i)=>`<div class="step ${i<=idx?'done':''}"><span class="dot">${i<=idx?I('check',12):i+1}</span>${x}</div>`).join('')}</div>`:''}<div class="row wrap">${actions}${o.paid?btn(I('print',14)+' Cetak struk','receipt:'+o.id,'btn alt sm'):''}</div>`}
-function poDetail(p){return `<div class="row between"><strong>${esc(S.vendors.find(v=>v.id===p.vendor)?.name)}</strong>${status(p.status)}</div>${table(['Bahan','Dipesan','Diterima','Harga'],p.items.map(i=>[esc(ing(i.id)?.name),num(i.qty),num(i.received),money(i.cost)]))}<div class="row wrap">${role==='owner'&&p.status==='Diajukan'?btn('Setujui','poapprove:'+p.id)+btn('Tolak','poreject:'+p.id,'btn alt'):''}${role==='warehouse'&&['Disetujui','Diterima sebagian'].includes(p.status)?btn('Catat penerimaan','receive:'+p.id):''}${role==='owner'&&p.status==='Diterima sebagian'?btn('Tutup sisa pengadaan','poclose:'+p.id,'btn alt'):''}</div>`}
+const remainingPO=i=>Math.max(0,Math.round((Number(i.qty)-Number(i.received))*10000)/10000);
+const canReceivePO=p=>role==='warehouse'&&!!p&&['Disetujui','Diterima sebagian'].includes(p.status)&&p.items.some(i=>remainingPO(i)>0);
+function poDetail(p){return `<div class="row between"><strong>${esc(S.vendors.find(v=>v.id===p.vendor)?.name)}</strong>${status(p.status)}</div>${table(['Bahan','Dipesan','Diterima','Harga'],p.items.map(i=>[esc(ing(i.id)?.name),num(i.qty),num(i.received),money(i.cost)]))}<div class="row wrap">${role==='owner'&&p.status==='Diajukan'?btn('Setujui','poapprove:'+p.id)+btn('Tolak','poreject:'+p.id,'btn alt'):''}${canReceivePO(p)?btn('Catat penerimaan','receive:'+p.id):''}${role==='owner'&&p.status==='Diterima sebagian'?btn('Tutup sisa pengadaan','poclose:'+p.id,'btn alt'):''}</div>`}
 const form=(kind,body,label='Simpan')=>`<form class="stack" data-form="${kind}">${body}<button class="btn" type="submit">${label}</button></form>`;
 function modalFor(a,id,x){let p=prod(id),b=ing(id),o=S.orders.find(o=>o.id===+id),po=S.purchases.find(p=>p.id===+id),v=S.vendors.find(v=>v.id===+id),staff=S.staff.find(s=>s.id===+id);switch(a){case'product':if(!p)return;openModal(p.name,`${photo(p.art,p.name)}<div class="row between"><span>${esc(p.category)}</span><span class="stars">★ ${rating(p)}</span></div><p>${esc(p.desc)}</p><strong>${money(p.price)}</strong>${S.reviews.filter(r=>r.product===p.id&&!r.hidden).map(r=>`<div class="notice">${'★'.repeat(r.rating)} ${esc(r.text)}</div>`).join('')}${role==='customer'?btn('Tambah ke keranjang','add:'+p.id,'btn',!availability(p)):link('guest','login','Masuk untuk memesan')}`);break;
 case'order':if(o)openModal('ORD-'+o.id,orderDetail(o));break;case'po':if(po)openModal('PO-'+po.id,poDetail(po));break;
@@ -62,8 +64,27 @@ case'editproduct':openModal(p?'Edit menu & resep':'Tambah menu',form('product',`
 case'editing':openModal(b?'Edit bahan':'Tambah bahan',form('ingredient',`<input type="hidden" name="id" value="${id}">${field('Nama bahan','name','text',b?.name)}${b?`<p class="muted">Satuan: ${esc(b.unit)} · Saldo tidak dapat diubah langsung.</p>`:select('Satuan','unit',S.units)}${field('Stok minimum','min','number',b?.min||0,true,'min="0" step="0.0001"')}`));break;
 case'category':case'unit':openModal(a==='category'?'Tambah kategori':'Tambah satuan',form(a,`<input type="hidden" name="id" value="${+id||0}">`+field('Nama','name','text',(a==='category'?S.categoryRows:S.unitRows).find(v=>v.id===+id)?.nama)));break;
 case'vendor':openModal(v?'Edit vendor':'Tambah vendor',form('vendor',`<input type="hidden" name="id" value="${id}">${field('Nama vendor','name','text',v?.name)}${field('Kontak','contact','text',v?.contact)}${field('Telepon','phone','tel',v?.phone,false)}`));break;
-case'newpo':openModal('Pengadaan baru',form('purchase',select('Vendor','vendor',S.vendors.map(v=>[v.id,v.name]))+`<small>Isi kuantitas dan harga per satuan dasar. Kuantitas 0 diabaikan.</small>${S.ingredients.map(b=>`<div class="form-grid">${field(esc(b.name)+' ('+esc(b.unit)+')','q'+b.id,'number',0,true,'min="0" step="0.0001"')}${field('Harga satuan','c'+b.id,'number',b.cost,true,'min="0" step="0.0001"')}</div>`).join('')}`,'Ajukan ke Owner'));break;
-case'receive':if(po)openModal('Penerimaan PO-'+id,form('receive',`<input type="hidden" name="id" value="${id}">${po.items.map(i=>field(esc(ing(i.id)?.name)+' · sisa '+num(i.qty-i.received),'q'+i.id,'number',0,true,`min="0" max="${i.qty-i.received}" step="0.0001"`)).join('')}`,'Bukukan penerimaan'));break;
+case'newpo':
+ if(role!=='warehouse')return;
+ if(!S.vendors.length||!S.ingredients.length){
+  procurementError('Tambahkan vendor dan bahan baku terlebih dahulu.');
+  return;
+ }
+ openModal('Pengadaan baru',form('purchase',select('Vendor','vendor',S.vendors.map(v=>[v.id,v.name]))+`<small>Isi kuantitas dan harga per satuan dasar. Kuantitas 0 diabaikan.</small>${S.ingredients.map(b=>`<div class="form-grid">${field(esc(b.name)+' ('+esc(b.unit)+')','q'+b.id,'number',0,true,'min="0" step="0.0001"')}${field('Harga satuan','c'+b.id,'number',b.cost,true,'min="0" step="0.0001"')}</div>`).join('')}`,'Ajukan ke Owner'));break;
+case'receive':
+ if(!canReceivePO(po)){
+  procurementError('Pengadaan tidak dapat menerima barang pada status ini.');
+  return;
+ }
+ openModal('Penerimaan PO-'+id,form('receive',`<input type="hidden" name="id" value="${id}">${po.items.filter(i=>remainingPO(i)>0).map(i=>field(esc(ing(i.id)?.name)+' - sisa '+num(remainingPO(i)),'q'+i.id,'number',0,true,`min="0" max="${remainingPO(i)}" step="0.0001"`)).join('')}`,'Bukukan penerimaan'));break;
+case'poreject':case'poclose':{
+ const closing=a==='poclose';
+ if(role!=='owner'||!po||po.status!==(closing?'Diterima sebagian':'Diajukan')){
+  procurementError('Status pengadaan tidak sesuai.');
+  return;
+ }
+ openModal((closing?'Tutup sisa':'Tolak')+' PO-'+id,form(a,`<input type="hidden" name="id" value="${id}">`+field('Alasan keputusan','reason','text','',true,'maxlength="500"'),closing?'Tutup sisa pengadaan':'Tolak pengadaan'));break;
+}
 case'newreturn':{let eligible=S.sources.map(r=>[r.id,'Penerimaan '+r.penerimaan_id+' · '+r.nama+' · '+r.jumlah]);if(!eligible.length){toast('Belum ada penerimaan.');break}openModal('Ajukan retur vendor',form('return',select('Penerimaan asal','source',eligible)+field('Jumlah','qty','number',1,true,'min="0.0001" step="0.0001"')+field('Alasan','reason'),'Ajukan'));break}
 case'replacegoods':{const r=S.returns.find(r=>r.id===+id);if(r)openModal('Penerimaan pengganti',form('replacegoods',`<input type="hidden" name="id" value="${id}">`+field('Jumlah pengganti','qty','number',r.replacement_remaining,true,'min="0.0001" step="0.0001"'),'Bukukan'));break;}
 case'adjust':openModal('Penyesuaian stok',form('adjust',select('Bahan','ingredient',S.ingredients.map(b=>[b.id,b.name+' ('+b.unit+')']))+select('Jenis','type',['Waste','Opname surplus','Opname minus','Saldo awal'])+field('Jumlah perubahan (absolut)','qty','number',1,true,'min="0.0001" step="0.0001"')+field('Biaya satuan (untuk saldo awal / surplus)','cost','number',0,true,'min="0" step="0.0001"')+field('Alasan','reason'),'Ajukan'));break;
@@ -92,8 +113,68 @@ async function checkQris(manual=false){
  }else if(manual){toast('Pembayaran masih menunggu konfirmasi kasir.');}
 }
 const masterPaths={product:'menu',category:'category',unit:'unit',ingredient:'ingredient',vendor:'vendor'};
-const commands=['advance','cancelapprove','cancelreject','refundapprove','refundreject','refundpost','poapprove','poreject','poclose','approveadj','rejectadj','approveret','rejectret','moderate'];
-async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){toast(e.message)}finally{busy=false}}
+const commands=['advance','cancelapprove','cancelreject','refundapprove','refundreject','refundpost','poapprove','approveadj','rejectadj','approveret','rejectret','moderate'];
+function clearProcurementError(){
+ $('#procurement-error')?.remove();
+}
+
+function procurementError(message){
+ const body=$('#modal-body');
+
+ if(!$('#modal')?.open||!body){
+  toast(message);
+  return;
+ }
+
+ clearProcurementError();
+
+ const notice=document.createElement('div');
+ notice.id='procurement-error';
+ notice.className='notice warn';
+ notice.setAttribute('role','alert');
+ notice.textContent=message;
+
+ body.prepend(notice);
+ notice.scrollIntoView({block:'nearest'});
+}
+
+const procurementForms=[
+ 'purchase',
+ 'receive',
+ 'poreject',
+ 'poclose'
+];
+
+function validateProcurement(kind,d){
+ if(['purchase','receive'].includes(kind)&&!Object.entries(d).some(([k,v])=>/^q\d+$/.test(k)&&Number(v)>0)){
+  throw new Error(
+   kind==='purchase'
+    ?'Isi minimal satu bahan.'
+    :'Isi jumlah penerimaan.'
+  );
+ }
+
+ if(['poreject','poclose'].includes(kind)){
+  d.reason=String(d.reason||'').trim();
+
+  if(!d.reason){
+   throw new Error('Alasan keputusan wajib diisi.');
+  }
+ }
+}
+
+async function run(fn,onError=toast){
+ if(busy)return;
+ busy=true;
+
+ try{
+  await fn();
+ }catch(e){
+  onError(e.message);
+ }finally{
+  busy=false;
+ }
+}
 async function refresh(message){await load();close();shell();toast(message||'Perubahan tersimpan.');}
 root.addEventListener('click',e=>{const el=e.target.closest('[data-action]');if(!el)return;const [a,id,x]=el.dataset.action.split(':');const o=S.orders.find(o=>o.id===+id);
  if(a==='publicnav'){const n=$('#public-links'),open=n.classList.toggle('open');el.setAttribute('aria-expanded',String(open));return;}
@@ -111,12 +192,33 @@ root.addEventListener('click',e=>{const el=e.target.closest('[data-action]');if(
  if(a==='qris-refresh'){run(async()=>{await checkQris(true)});return;}
  if(a==='pay'){if(o)openModal('Konfirmasi pembayaran',form('pay',`<input type="hidden" name="id" value="${id}"><p>Total ${money(amount(o))} · ${esc(o.payment)}</p>`,'Dana sudah diterima'));return;}
  if(a==='delete'){if(confirm('Hapus data ini?'))run(async()=>{await api(masterPaths[id]+'/'+x,'DELETE');await refresh('Data dihapus.');});return;}
- if(commands.includes(a)){if(!confirm('Konfirmasi tindakan ini?'))return;run(async()=>{await api('action/'+a,'POST',{id:+id,expected:o?.status,refund_id:o?.refundRequest?.id,reason:['poreject','poclose'].includes(a)?(prompt('Alasan keputusan:')||''):undefined});await refresh();});return;}
+ if(commands.includes(a)){
+ if(!confirm('Konfirmasi tindakan ini?'))return;
+
+ run(async()=>{
+  if(a==='poapprove')clearProcurementError();
+
+  await api('action/'+a,'POST',{
+   id:+id,
+   expected:o?.status,
+   refund_id:o?.refundRequest?.id
+  });
+
+  await refresh();
+ },a==='poapprove'?procurementError:toast);
+
+ return;
+}
  modalFor(a,id,x);
 });
 root.addEventListener('input',e=>{if(e.target.id==='search'){query=e.target.value;pgn=1;const caret=e.target.selectionStart;render();$('#search')?.focus();$('#search')?.setSelectionRange(caret,caret);}});
-root.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)return;e.preventDefault();run(async()=>{
+root.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)return;e.preventDefault();const isProcurement=procurementForms.includes(f.dataset.form);run(async()=>{
  const d=Object.fromEntries(new FormData(f)),kind=f.dataset.form,id=Number(d.id)||0;
+
+ if(isProcurement){
+  clearProcurementError();
+  validateProcurement(kind,d);
+ }
  if(kind==='auth'){const r=await api(page==='register'?'register':'login','POST',d);location.href=r.redirect;return;}
  if(kind==='range'){if(d.from&&d.to&&d.from>d.to)throw new Error('Rentang tanggal tidak valid.');rangeFrom=d.from;rangeTo=d.to;await load();render();return;}
  if(kind==='profile'||kind==='password'){await api(kind,'POST',d);await refresh();return;}
@@ -124,7 +226,7 @@ root.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.form)return;e.
  d.key=f.dataset.key||(f.dataset.key=crypto.randomUUID());
  if(kind==='checkout'){d.cart=cartData;const result=await api('action/checkout','POST',d);cartData={};save();location.href=href(role,'orders')+(d.payment==='QRIS'?'?pay='+encodeURIComponent(result.order_id):'');return;}
  await api('action/'+kind,'POST',d);await refresh();
- });});
+ },isProcurement?procurementError:toast);});
 load().then(()=>{shell();const id=Number(url.searchParams.get('pay'));if(page==='orders'&&id){const o=S.orders.find(o=>o.id===id);if(o?.payment==='QRIS'&&['customer','cashier'].includes(role))showQris(o);url.searchParams.delete('pay');history.replaceState(null,'',url);}}).catch(e=>{root.textContent='Tidak dapat memuat Cave: '+e.message;});
 setInterval(()=>{if(qrisOrder&&$('#modal')?.open&&!busy)run(()=>checkQris());},4000);
 // Muat antrean terbaru tanpa mengganggu dialog, pencarian atau form aktif.
